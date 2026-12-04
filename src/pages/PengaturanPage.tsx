@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Check,
@@ -10,15 +10,27 @@ import {
   Database,
   Download,
   ExternalLink,
+  HardDrive,
+  ImageDown,
+  KeyRound,
+  Lock,
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldCheck,
+  Trash2,
+  Unlock,
   Upload,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useSipkjStore } from '../store/useSipkjStore';
 import { ProfilSppg } from '../types/sipkj';
-import { compressImageFile, formatTanggalID, todayISO } from '../utils/formatters';
+import {
+  compressImageFile,
+  estimateDataUrlBytes,
+  formatTanggalID,
+  todayISO,
+} from '../utils/formatters';
 
 interface PengaturanPageProps {
   onOpenVolunteer: (route: '#/relawan/penerimaan-barang' | '#/relawan/limbah') => void;
@@ -43,6 +55,11 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
     pushToSupabase,
     pullFromSupabase,
     refreshSupabaseStatus,
+    unlockSync,
+    claimSyncPasscode,
+    lockSync,
+    optimizeDatabaseImages,
+    pruneOldPhotos,
     updateProfil,
     exportBackupJson,
     importBackupJson,
@@ -52,11 +69,45 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
   const [savedFlag, setSavedFlag] = useState(false);
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [optimizingImages, setOptimizingImages] = useState(false);
   const [workspaceInput, setWorkspaceInput] = useState<string>(supabaseSync.workspaceId);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeConfirm, setPasscodeConfirm] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const logoKananInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  const storageBreakdown = useMemo(() => {
+    const logoBytes =
+      estimateDataUrlBytes(db.profil.logoDataUrl) +
+      estimateDataUrlBytes(db.profil.logoKananDataUrl || '');
+    const barangPhotoBytes = db.penerimaanBarang.reduce(
+      (sum, x) => sum + estimateDataUrlBytes(x.fotoDataUrl),
+      0
+    );
+    const limbahPhotoBytes = db.dataLimbah.reduce((sum, x) => {
+      const k = x.kategori;
+      return (
+        sum +
+        estimateDataUrlBytes(k.karbohidrat.fotoDataUrl) +
+        estimateDataUrlBytes(k.proteinHewani.fotoDataUrl) +
+        estimateDataUrlBytes(k.proteinNabati.fotoDataUrl) +
+        estimateDataUrlBytes(k.sayuran.fotoDataUrl) +
+        estimateDataUrlBytes(k.buahBuahan.fotoDataUrl)
+      );
+    }, 0);
+    const totalBytes = supabaseSync.payloadBytes || estimateDataUrlBytes(JSON.stringify(db));
+    const mediaBytes = logoBytes + barangPhotoBytes + limbahPhotoBytes;
+    const textBytes = Math.max(0, totalBytes - mediaBytes);
+    return {
+      logoKb: Math.round(logoBytes / 1024),
+      barangKb: Math.round(barangPhotoBytes / 1024),
+      limbahKb: Math.round(limbahPhotoBytes / 1024),
+      textKb: Math.round(textBytes / 1024),
+      totalKb: Math.round(totalBytes / 1024),
+    };
+  }, [db, supabaseSync.payloadBytes]);
 
   useEffect(() => {
     setForm({ ...db.profil });
@@ -85,7 +136,7 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 600, 0.9, true);
+      const compressed = await compressImageFile(file, 320, 0.8, true, 60_000);
       setForm((prev) => ({ ...prev, [field]: compressed }));
     } catch {
       // ignore
@@ -494,11 +545,20 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {supabaseSync.configured && supabaseSync.tableReady ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                 <Cloud className="w-3.5 h-3.5" />
-                <span>Terhubung ke Supabase</span>
+                <span>Terhubung & Terbuka</span>
+              </span>
+            ) : supabaseSync.configured && supabaseSync.tableReady ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {supabaseSync.authMode === 'unclaimed'
+                    ? 'Perlu Atur Passcode'
+                    : 'Sinkronisasi Terkunci'}
+                </span>
               </span>
             ) : supabaseSync.configured ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
@@ -510,6 +570,20 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
                 <CloudOff className="w-3.5 h-3.5" />
                 <span>Mode Lokal (Belum Dikonfigurasi)</span>
               </span>
+            )}
+            {supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  lockSync();
+                  setSyncMessage({ ok: true, text: 'Sesi sinkronisasi cloud dikunci.' });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                title="Kunci sesi sinkronisasi"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Kunci</span>
+              </button>
             )}
             <button
               type="button"
@@ -525,6 +599,97 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
             </button>
           </div>
         </div>
+
+        {/* Keamanan Passcode Admin untuk Deployment Publik / Vercel */}
+        {supabaseSync.configured && supabaseSync.tableReady && !supabaseSync.unlocked && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (supabaseSync.authMode === 'unclaimed') {
+                if (passcodeInput.trim().length < 6) {
+                  setSyncMessage({ ok: false, text: 'Passcode minimal 6 karakter.' });
+                  return;
+                }
+                if (passcodeInput !== passcodeConfirm) {
+                  setSyncMessage({ ok: false, text: 'Konfirmasi passcode tidak cocok.' });
+                  return;
+                }
+                const res = await claimSyncPasscode(passcodeInput);
+                setSyncMessage({ ok: res.ok, text: res.message });
+                if (res.ok) {
+                  setPasscodeInput('');
+                  setPasscodeConfirm('');
+                }
+              } else {
+                const res = await unlockSync(passcodeInput);
+                setSyncMessage({ ok: res.ok, text: res.message });
+                if (res.ok) {
+                  setPasscodeInput('');
+                }
+              }
+            }}
+            className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/80 p-4 space-y-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                {supabaseSync.authMode === 'unclaimed' ? (
+                  <ShieldCheck className="w-4 h-4" />
+                ) : (
+                  <KeyRound className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-xs font-bold text-[#0F296B]">
+                  {supabaseSync.authMode === 'unclaimed'
+                    ? 'Aktivasi Passcode Keamanan Cloud (Pertama Kali)'
+                    : 'Masukkan Passcode Admin untuk Sinkronisasi Cloud'}
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                  {supabaseSync.authMode === 'unclaimed'
+                    ? 'Buat passcode admin (minimal 6 karakter) agar data Supabase aman saat aplikasi di-deploy ke Vercel. Anda juga dapat menetapkannya lewat variabel server ADMIN_PASSCODE.'
+                    : 'Sinkronisasi otomatis & akses data Supabase dilindungi passcode agar pengunjung publik tidak dapat membaca atau mengubah database.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="password"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder={
+                  supabaseSync.authMode === 'unclaimed'
+                    ? 'Buat passcode baru (min. 6 karakter)'
+                    : 'Masukkan passcode admin...'
+                }
+                className="flex-1 min-w-[200px] px-3 py-2 text-xs border border-blue-200 rounded-xl bg-white"
+              />
+              {supabaseSync.authMode === 'unclaimed' && (
+                <input
+                  type="password"
+                  value={passcodeConfirm}
+                  onChange={(e) => setPasscodeConfirm(e.target.value)}
+                  placeholder="Ulangi passcode baru"
+                  className="flex-1 min-w-[180px] px-3 py-2 text-xs border border-blue-200 rounded-xl bg-white"
+                />
+              )}
+              <button
+                type="submit"
+                disabled={supabaseSync.syncing}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-blue-gradient text-xs font-semibold disabled:opacity-50"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>
+                  {supabaseSync.syncing
+                    ? 'Memverifikasi...'
+                    : supabaseSync.authMode === 'unclaimed'
+                      ? 'Simpan & Buka Sinkronisasi'
+                      : 'Buka Sinkronisasi'}
+                </span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Workspace & Sync Controls */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
@@ -556,7 +721,7 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
           <div className="lg:col-span-7 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              disabled={!supabaseSync.configured || supabaseSync.syncing}
+              disabled={!supabaseSync.configured || !supabaseSync.unlocked || supabaseSync.syncing}
               onClick={async () => {
                 const res = await pushToSupabase();
                 setSyncMessage({ ok: res.ok, text: res.message });
@@ -569,7 +734,7 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
 
             <button
               type="button"
-              disabled={!supabaseSync.configured || supabaseSync.syncing}
+              disabled={!supabaseSync.configured || !supabaseSync.unlocked || supabaseSync.syncing}
               onClick={async () => {
                 const res = await pullFromSupabase();
                 setSyncMessage({ ok: res.ok, text: res.message });
@@ -579,6 +744,18 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
               <CloudDownload className="w-3.5 h-3.5" />
               <span>Tarik Data Terbaru</span>
             </button>
+
+            <span className="text-[11px] text-slate-500 font-tabular">
+              Ukuran data:{' '}
+              <strong
+                className={
+                  supabaseSync.payloadBytes > 3_800_000 ? 'text-amber-700' : 'text-slate-700'
+                }
+              >
+                {Math.round(supabaseSync.payloadBytes / 1024).toLocaleString('id-ID')} KB
+              </strong>{' '}
+              / 4.300 KB
+            </span>
 
             {supabaseSync.lastSyncedAt && (
               <span className="text-[11px] text-slate-500 font-tabular">
@@ -608,37 +785,114 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
           </div>
         )}
 
-        {/* Panduan Sinkronisasi Multi-Akun & SQL Setup */}
+        {/* Optimasi Database, Hemat Egress & Kompresi Foto */}
+        <div className="rounded-2xl border border-blue-100 bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                <HardDrive className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-display text-xs font-bold text-slate-900">
+                  Optimasi Ukuran Database, Egress & Kompresi Foto
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                  Foto baru otomatis dikompres (±30–50 KB) dan sinkronisasi memakai cek metadata ringan (hemat kuota Egress 5 GB Supabase). Catatan: 20–27 MB di dashboard Supabase mencakup sistem bawaan PostgreSQL.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={optimizingImages}
+                onClick={async () => {
+                  setOptimizingImages(true);
+                  const res = await optimizeDatabaseImages();
+                  setSyncMessage({ ok: res.ok, text: res.message });
+                  setOptimizingImages(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-xs font-semibold text-[#0F296B] disabled:opacity-50"
+              >
+                <ImageDown className="w-3.5 h-3.5" />
+                <span>{optimizingImages ? 'Mengompres...' : 'Kompres Foto & Logo Lama'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = pruneOldPhotos(30);
+                  setSyncMessage({ ok: true, text: res.message });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                <span>Bersihkan Foto &gt; 30 Hari</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+            <div className="rounded-xl bg-[#F4F8FF] border border-blue-100/80 px-3 py-2">
+              <div className="text-[10px] text-slate-500">Data Teks &amp; BNBA</div>
+              <div className="font-tabular text-xs font-bold text-slate-800">
+                {storageBreakdown.textKb.toLocaleString('id-ID')} KB
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#F4F8FF] border border-blue-100/80 px-3 py-2">
+              <div className="text-[10px] text-slate-500">Logo Kop Surat</div>
+              <div className="font-tabular text-xs font-bold text-slate-800">
+                {storageBreakdown.logoKb.toLocaleString('id-ID')} KB
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#F4F8FF] border border-blue-100/80 px-3 py-2">
+              <div className="text-[10px] text-slate-500">Foto Penerimaan Barang</div>
+              <div className="font-tabular text-xs font-bold text-slate-800">
+                {storageBreakdown.barangKb.toLocaleString('id-ID')} KB
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#F4F8FF] border border-blue-100/80 px-3 py-2">
+              <div className="text-[10px] text-slate-500">Foto Data Limbah</div>
+              <div className="font-tabular text-xs font-bold text-slate-800">
+                {storageBreakdown.limbahKb.toLocaleString('id-ID')} KB
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Panduan Sinkronisasi Multi-Akun & Deploy Vercel */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
           <div className="lg:col-span-7 rounded-2xl border border-blue-100 bg-[#F4F8FF]/70 p-4 space-y-2.5">
             <div className="font-display text-xs font-bold text-[#0F296B]">
-              Cara Sinkronisasi dengan Supabase di Akun Lain
+              Panduan Sinkronisasi Supabase & Deploy di Vercel
             </div>
             <ol className="text-xs text-slate-700 space-y-1.5 list-decimal list-inside leading-relaxed">
               <li>
-                Buat <strong>1 project Supabase</strong> utama, lalu jalankan skrip SQL di sebelah kanan pada menu{' '}
+                Buat <strong>1 project Supabase</strong>, lalu jalankan skrip SQL di sebelah kanan pada{' '}
                 <strong>SQL Editor</strong> Supabase untuk membuat tabel{' '}
                 <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">sipkj_workspaces</code>.
               </li>
               <li>
-                Buka <strong>Project Settings → API</strong> di dashboard Supabase, lalu salin{' '}
-                <strong>Project URL</strong> dan <strong>service_role key</strong>.
+                Salin <strong>Project URL</strong> dan <strong>service_role / secret key</strong> dari{' '}
+                <strong>Project Settings → API</strong> Supabase.
               </li>
               <li>
-                Di panel <strong>Secrets</strong> aplikasi ini <em>(dan juga di akun/deployment kedua Anda)</em>, tambahkan
-                variabel server{' '}
-                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">SUPABASE_URL</code> dan{' '}
+                Di <strong>Settings → Environment Variables</strong> Vercel (atau panel{' '}
+                <strong>Secrets</strong> AI Studio), isi 3 variabel server:{' '}
+                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">SUPABASE_URL</code>,{' '}
                 <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
                   SUPABASE_SERVICE_ROLE_KEY
-                </code>{' '}
-                yang sama persis.
+                </code>
+                , dan{' '}
+                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
+                  ADMIN_PASSCODE
+                </code>
+                .
               </li>
               <li>
-                Pastikan <strong>Kode Workspace</strong> di kedua akun sama (misal:{' '}
+                Pastikan <strong>Kode Workspace</strong> sama di setiap perangkat (misal:{' '}
                 <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
                   {supabaseSync.workspaceId}
                 </code>
-                ). Setiap perubahan dari Admin maupun Relawan otomatis tersinkronisasi!
+                ). Setelah passcode dibuka, data otomatis tersinkronisasi aman lewat Serverless API.
               </li>
             </ol>
           </div>

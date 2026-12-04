@@ -24,7 +24,7 @@ export const PhotoUploadControl: React.FC<PhotoUploadControlProps> = ({
     if (!file) return;
     setProcessing(true);
     try {
-      const compressed = await compressImageFile(file, 900, 0.78);
+      const compressed = await compressImageFile(file, 640, 0.65, false, 52_000);
       onChange(compressed);
     } catch {
       // ignore error
@@ -33,6 +33,8 @@ export const PhotoUploadControl: React.FC<PhotoUploadControlProps> = ({
       e.target.value = '';
     }
   };
+
+  const approxKb = value ? Math.max(1, Math.round((value.length * 0.75) / 1024)) : 0;
 
   return (
     <div className="space-y-2">
@@ -61,6 +63,9 @@ export const PhotoUploadControl: React.FC<PhotoUploadControlProps> = ({
             alt={label}
             className={`w-full object-cover ${compact ? 'h-32' : 'h-44'}`}
           />
+          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[10px] font-tabular">
+            ~{approxKb} KB
+          </span>
           <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white border-t border-slate-200">
             <div className="flex items-center gap-2">
               <button

@@ -14,20 +14,27 @@ import {
   SuratJalan,
   SuratResmi,
 } from '../types/sipkj';
-import { generateId } from '../utils/formatters';
+import { compressDataUrlImage, estimateDataUrlBytes, generateId } from '../utils/formatters';
 
 const STORAGE_KEY = 'sipkj_sppg_kramatjaya_v1';
 const WORKSPACE_STORAGE_KEY = 'sipkj_workspace_id';
 const DEFAULT_WORKSPACE_ID = 'sppg-kramatjaya';
 const WORKSPACE_REGEX = /^[a-zA-Z0-9_-]{3,64}$/;
 
+const MAX_CLIENT_PUSH_BYTES = 4_300_000;
+
 export interface SupabaseSyncState {
   configured: boolean;
   tableReady: boolean;
+  authRequired: boolean;
+  authClaimed: boolean;
+  authMode: 'env' | 'claimed' | 'unclaimed';
+  unlocked: boolean;
   syncing: boolean;
   lastSyncedAt: string | null;
   error: string | null;
   workspaceId: string;
+  payloadBytes: number;
 }
 
 interface SipkjContextValue {
@@ -37,6 +44,20 @@ interface SipkjContextValue {
   pushToSupabase: () => Promise<{ ok: boolean; message: string }>;
   pullFromSupabase: () => Promise<{ ok: boolean; message: string }>;
   refreshSupabaseStatus: () => Promise<void>;
+  unlockSync: (passcode: string) => Promise<{ ok: boolean; message: string; needsClaim?: boolean }>;
+  claimSyncPasscode: (passcode: string) => Promise<{ ok: boolean; message: string }>;
+  lockSync: () => void;
+  optimizeDatabaseImages: () => Promise<{
+    ok: boolean;
+    compressedCount: number;
+    savedKb: number;
+    message: string;
+  }>;
+  pruneOldPhotos: (daysOld?: number) => {
+    clearedCount: number;
+    savedKb: number;
+    message: string;
+  };
   updateProfil: (profil: ProfilSppg) => void;
   // Instansi
   upsertInstansi: (item: Omit<InstansiPenerima, 'id'> & { id?: string }) => void;
@@ -118,15 +139,39 @@ function loadInitialDb(): SipkjDatabase {
   }
 }
 
+async function safeReadJson(resp: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await resp.text();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function estimatePayloadBytes(snapshot: SipkjDatabase): number {
+  try {
+    return new Blob([JSON.stringify(snapshot)]).size;
+  } catch {
+    return 0;
+  }
+}
+
 export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [db, setDb] = useState<SipkjDatabase>(loadInitialDb);
   const [supabaseSync, setSupabaseSync] = useState<SupabaseSyncState>(() => ({
     configured: false,
     tableReady: false,
+    authRequired: true,
+    authClaimed: false,
+    authMode: 'unclaimed',
+    unlocked: false,
     syncing: false,
     lastSyncedAt: null,
     error: null,
     workspaceId: loadWorkspaceId(),
+    payloadBytes: 0,
   }));
 
   const dbRef = useRef<SipkjDatabase>(db);
@@ -135,121 +180,314 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const workspaceIdRef = useRef<string>(supabaseSync.workspaceId);
   workspaceIdRef.current = supabaseSync.workspaceId;
 
+  // Token disimpan eksklusif di memori React (tidak pernah di localStorage/sessionStorage)
+  const authTokenRef = useRef<string | null>(null);
+
   const isFirstMountRef = useRef(true);
   const skipNextPushRef = useRef(false);
   const lastRemoteUpdatedAtRef = useRef<string | null>(null);
+  const lastPushedDataJsonRef = useRef<string | null>(null);
   const pushTimeoutRef = useRef<number | null>(null);
   const isPushingRef = useRef(false);
 
-  const pullFromSupabaseInternal = useCallback(async (wsId: string, silentIfMissing = false) => {
-    setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
-    try {
-      const resp = await fetch(`/api/supabase/pull?workspaceId=${encodeURIComponent(wsId)}`);
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) {
-        const msg = json.message || 'Gagal mengambil data dari Supabase.';
+  const getAuthHeaders = useCallback((): Record<string, string> => {
+    const token = authTokenRef.current;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }, []);
+
+  const pullFromSupabaseInternal = useCallback(
+    async (wsId: string, silentIfMissing = false) => {
+      setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
+      try {
+        const resp = await fetch(`/api/supabase/pull?workspaceId=${encodeURIComponent(wsId)}`, {
+          headers: getAuthHeaders(),
+        });
+        const json = await safeReadJson(resp);
+
+        if (resp.status === 401 || json?.authRequired) {
+          authTokenRef.current = null;
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin.';
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            unlocked: false,
+            error: silentIfMissing ? null : msg,
+          }));
+          return { ok: false, message: msg };
+        }
+
+        if (!resp.ok || !json?.ok) {
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Gagal mengambil data dari Supabase.';
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            tableReady: json?.tableMissing ? false : prev.tableReady,
+            error: msg,
+          }));
+          return { ok: false, message: msg };
+        }
+
+        if (json.unchanged) {
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            tableReady: true,
+            error: null,
+          }));
+          return { ok: true, message: 'Data lokal sudah paling baru.' };
+        }
+
+        if (!json.found || !json.data) {
+          setSupabaseSync((prev) => ({ ...prev, syncing: false, error: null }));
+          return {
+            ok: true,
+            message: silentIfMissing
+              ? 'Workspace belum memiliki data di Supabase.'
+              : 'Workspace ini belum tersimpan di Supabase. Klik "Kirim Data ke Supabase" untuk mengunggah data awal.',
+          };
+        }
+
+        const updatedAt = typeof json.updatedAt === 'string' ? json.updatedAt : null;
+        lastRemoteUpdatedAtRef.current = updatedAt;
+        const normalized = normalizeDatabase(json.data as Partial<SipkjDatabase>);
+        lastPushedDataJsonRef.current = JSON.stringify(normalized);
+        skipNextPushRef.current = true;
+        setDb(normalized);
         setSupabaseSync((prev) => ({
           ...prev,
           syncing: false,
-          tableReady: json.tableMissing ? false : prev.tableReady,
+          tableReady: true,
+          lastSyncedAt: updatedAt || new Date().toISOString(),
+          error: null,
+        }));
+        return { ok: true, message: 'Data terbaru berhasil ditarik dari Supabase.' };
+      } catch {
+        const msg = 'Tidak dapat terhubung ke server Supabase.';
+        setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
+        return { ok: false, message: msg };
+      }
+    },
+    [getAuthHeaders]
+  );
+
+  const pushToSupabaseInternal = useCallback(
+    async (wsId: string, snapshot: SipkjDatabase, force = false) => {
+      const snapshotJson = JSON.stringify(snapshot);
+      if (!force && lastPushedDataJsonRef.current === snapshotJson) {
+        return { ok: true, message: 'Tidak ada perubahan baru untuk dikirim.' };
+      }
+
+      const bodyStr = JSON.stringify({
+        workspaceId: wsId,
+        data: snapshot,
+        updatedBy: snapshot.profil?.kepalaSppg || 'Admin SIPKJ',
+      });
+      const byteSize = new Blob([bodyStr]).size;
+      if (byteSize > MAX_CLIENT_PUSH_BYTES) {
+        const mb = (byteSize / (1024 * 1024)).toFixed(2);
+        const msg = `Ukuran data (${mb} MB) melebihi batas unggah serverless Vercel (4,3 MB). Kurangi foto atau arsipkan log lama terlebih dahulu.`;
+        setSupabaseSync((prev) => ({
+          ...prev,
+          syncing: false,
+          payloadBytes: byteSize,
           error: msg,
         }));
         return { ok: false, message: msg };
       }
 
-      if (!json.found || !json.data) {
-        setSupabaseSync((prev) => ({ ...prev, syncing: false, error: null }));
-        return {
-          ok: true,
-          message: silentIfMissing
-            ? 'Workspace belum memiliki data di Supabase.'
-            : 'Workspace ini belum tersimpan di Supabase. Klik "Kirim ke Supabase" untuk mengunggah data awal.',
-        };
-      }
+      isPushingRef.current = true;
+      setSupabaseSync((prev) => ({ ...prev, syncing: true, payloadBytes: byteSize, error: null }));
+      try {
+        const resp = await fetch('/api/supabase/push', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders(),
+          },
+          body: bodyStr,
+        });
+        const json = await safeReadJson(resp);
 
-      lastRemoteUpdatedAtRef.current = json.updatedAt || null;
-      skipNextPushRef.current = true;
-      setDb(normalizeDatabase(json.data as Partial<SipkjDatabase>));
-      setSupabaseSync((prev) => ({
-        ...prev,
-        syncing: false,
-        tableReady: true,
-        lastSyncedAt: json.updatedAt || new Date().toISOString(),
-        error: null,
-      }));
-      return { ok: true, message: 'Data terbaru berhasil ditarik dari Supabase.' };
-    } catch {
-      const msg = 'Tidak dapat terhubung ke server Supabase.';
-      setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
-      return { ok: false, message: msg };
-    }
-  }, []);
+        if (resp.status === 401 || json?.authRequired) {
+          authTokenRef.current = null;
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin.';
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            unlocked: false,
+            error: msg,
+          }));
+          isPushingRef.current = false;
+          return { ok: false, message: msg };
+        }
 
-  const pushToSupabaseInternal = useCallback(async (wsId: string, snapshot: SipkjDatabase) => {
-    isPushingRef.current = true;
-    setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
-    try {
-      const resp = await fetch('/api/supabase/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspaceId: wsId,
-          data: snapshot,
-          updatedBy: snapshot.profil?.kepalaSppg || 'Admin SIPKJ',
-        }),
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json.ok) {
-        const msg = json.message || 'Gagal menyimpan data ke Supabase.';
+        if (resp.status === 413) {
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Ukuran data melebihi batas unggah Vercel (4,5 MB). Kurangi lampiran foto terlebih dahulu.';
+          setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
+          isPushingRef.current = false;
+          return { ok: false, message: msg };
+        }
+
+        if (!resp.ok || !json?.ok) {
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Gagal menyimpan data ke Supabase.';
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            tableReady: json?.tableMissing ? false : prev.tableReady,
+            error: msg,
+          }));
+          isPushingRef.current = false;
+          return { ok: false, message: msg };
+        }
+
+        const updatedAt = typeof json.updatedAt === 'string' ? json.updatedAt : null;
+        lastRemoteUpdatedAtRef.current = updatedAt;
+        lastPushedDataJsonRef.current = snapshotJson;
         setSupabaseSync((prev) => ({
           ...prev,
           syncing: false,
-          tableReady: json.tableMissing ? false : prev.tableReady,
-          error: msg,
+          configured: true,
+          tableReady: true,
+          lastSyncedAt: updatedAt || new Date().toISOString(),
+          error: null,
         }));
+        isPushingRef.current = false;
+        return { ok: true, message: 'Data berhasil disimpan ke Supabase.' };
+      } catch {
+        const msg = 'Gagal menghubungi server sinkronisasi Supabase.';
+        setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
         isPushingRef.current = false;
         return { ok: false, message: msg };
       }
-
-      lastRemoteUpdatedAtRef.current = json.updatedAt || null;
-      setSupabaseSync((prev) => ({
-        ...prev,
-        syncing: false,
-        configured: true,
-        tableReady: true,
-        lastSyncedAt: json.updatedAt || new Date().toISOString(),
-        error: null,
-      }));
-      isPushingRef.current = false;
-      return { ok: true, message: 'Data berhasil disimpan ke Supabase.' };
-    } catch {
-      const msg = 'Gagal menghubungi server sinkronisasi Supabase.';
-      setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
-      isPushingRef.current = false;
-      return { ok: false, message: msg };
-    }
-  }, []);
+    },
+    [getAuthHeaders]
+  );
 
   const refreshSupabaseStatus = useCallback(async () => {
     try {
       const resp = await fetch('/api/supabase/status?check=1');
       if (!resp.ok) return;
-      const status = await resp.json();
+      const status = await safeReadJson(resp);
+      if (!status) return;
       const configured = Boolean(status.configured);
       const tableReady = Boolean(status.tableReady);
+      const authRequired = status.authRequired !== false;
+      const authClaimed = Boolean(status.authClaimed);
+      const authMode =
+        status.authMode === 'env' || status.authMode === 'claimed'
+          ? status.authMode
+          : 'unclaimed';
+
       setSupabaseSync((prev) => ({
         ...prev,
         configured,
         tableReady,
-        error: status.message || null,
+        authRequired,
+        authClaimed,
+        authMode,
+        unlocked: Boolean(authTokenRef.current) || !authRequired,
+        error: typeof status.message === 'string' ? status.message : null,
       }));
-      if (configured && tableReady) {
+      if (configured && tableReady && authTokenRef.current) {
         await pullFromSupabaseInternal(workspaceIdRef.current, true);
       }
     } catch {
       // ignore offline or static preview errors
     }
   }, [pullFromSupabaseInternal]);
+
+  const authenticateSync = useCallback(
+    async (passcode: string, mode: 'claim' | 'verify') => {
+      const clean = passcode.trim();
+      if (!clean) {
+        return { ok: false, message: 'Masukkan passcode terlebih dahulu.' };
+      }
+      if (mode === 'claim' && clean.length < 6) {
+        return { ok: false, message: 'Passcode minimal 6 karakter.' };
+      }
+
+      setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
+      try {
+        const resp = await fetch('/api/supabase/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: clean, mode }),
+        });
+        const json = await safeReadJson(resp);
+        if (!resp.ok || !json?.ok || typeof json.token !== 'string') {
+          const msg =
+            typeof json?.message === 'string'
+              ? json.message
+              : 'Gagal memverifikasi passcode admin.';
+          setSupabaseSync((prev) => ({
+            ...prev,
+            syncing: false,
+            authClaimed: json?.needsClaim ? false : prev.authClaimed,
+            authMode: json?.needsClaim ? 'unclaimed' : prev.authMode,
+            error: msg,
+          }));
+          return { ok: false, message: msg, needsClaim: Boolean(json?.needsClaim) };
+        }
+
+        authTokenRef.current = json.token;
+        const nextMode =
+          json.authMode === 'env' || json.authMode === 'claimed' ? json.authMode : 'claimed';
+        setSupabaseSync((prev) => ({
+          ...prev,
+          syncing: false,
+          authRequired: true,
+          authClaimed: true,
+          authMode: nextMode,
+          unlocked: true,
+          error: null,
+        }));
+
+        await pullFromSupabaseInternal(workspaceIdRef.current, true);
+        return {
+          ok: true,
+          message:
+            typeof json.message === 'string'
+              ? json.message
+              : 'Sinkronisasi cloud berhasil dibuka.',
+        };
+      } catch {
+        const msg = 'Tidak dapat menghubungi server autentikasi.';
+        setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
+        return { ok: false, message: msg };
+      }
+    },
+    [pullFromSupabaseInternal]
+  );
+
+  const unlockSync = useCallback(
+    (passcode: string) => authenticateSync(passcode, 'verify'),
+    [authenticateSync]
+  );
+
+  const claimSyncPasscode = useCallback(
+    (passcode: string) => authenticateSync(passcode, 'claim'),
+    [authenticateSync]
+  );
+
+  const lockSync = useCallback(() => {
+    authTokenRef.current = null;
+    setSupabaseSync((prev) => ({ ...prev, unlocked: false, error: null }));
+  }, []);
 
   // Cek koneksi Supabase saat aplikasi pertama kali dibuka
   useEffect(() => {
@@ -264,6 +502,9 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       console.error('Gagal menyimpan ke localStorage:', err);
     }
 
+    const bytes = estimatePayloadBytes(db);
+    setSupabaseSync((prev) => (prev.payloadBytes === bytes ? prev : { ...prev, payloadBytes: bytes }));
+
     if (isFirstMountRef.current) {
       isFirstMountRef.current = false;
       return;
@@ -274,7 +515,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    if (!supabaseSync.configured || !supabaseSync.tableReady) {
+    if (!supabaseSync.configured || !supabaseSync.tableReady || !supabaseSync.unlocked) {
       return;
     }
 
@@ -284,49 +525,61 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const targetWs = workspaceIdRef.current;
     pushTimeoutRef.current = window.setTimeout(() => {
       void pushToSupabaseInternal(targetWs, dbRef.current);
-    }, 1200);
+    }, 2500);
 
     return () => {
       if (pushTimeoutRef.current) {
         window.clearTimeout(pushTimeoutRef.current);
       }
     };
-  }, [db, supabaseSync.configured, supabaseSync.tableReady, pushToSupabaseInternal]);
+  }, [db, supabaseSync.configured, supabaseSync.tableReady, supabaseSync.unlocked, pushToSupabaseInternal]);
 
-  // Sinkronisasi berkala setiap 20 detik agar perubahan dari akun/perangkat lain muncul otomatis
+  // Sinkronisasi ringan setiap 45 detik (hanya menarik data penuh jika updated_at berubah)
   useEffect(() => {
-    if (!supabaseSync.configured || !supabaseSync.tableReady) return;
+    if (!supabaseSync.configured || !supabaseSync.tableReady || !supabaseSync.unlocked) return;
     const interval = window.setInterval(async () => {
       if (document.visibilityState !== 'visible' || isPushingRef.current) return;
       try {
+        const sinceQuery = lastRemoteUpdatedAtRef.current
+          ? `&since=${encodeURIComponent(lastRemoteUpdatedAtRef.current)}`
+          : '';
         const resp = await fetch(
-          `/api/supabase/pull?workspaceId=${encodeURIComponent(workspaceIdRef.current)}`
+          `/api/supabase/pull?workspaceId=${encodeURIComponent(workspaceIdRef.current)}${sinceQuery}`,
+          { headers: getAuthHeaders() }
         );
+        if (resp.status === 401) {
+          authTokenRef.current = null;
+          setSupabaseSync((prev) => ({ ...prev, unlocked: false }));
+          return;
+        }
         if (!resp.ok) return;
-        const json = await resp.json();
+        const json = await safeReadJson(resp);
+        if (json?.unchanged) return;
         if (
-          json.ok &&
+          json?.ok &&
           json.found &&
           json.data &&
-          json.updatedAt &&
+          typeof json.updatedAt === 'string' &&
           json.updatedAt !== lastRemoteUpdatedAtRef.current
         ) {
           lastRemoteUpdatedAtRef.current = json.updatedAt;
+          const normalized = normalizeDatabase(json.data as Partial<SipkjDatabase>);
+          lastPushedDataJsonRef.current = JSON.stringify(normalized);
           skipNextPushRef.current = true;
-          setDb(normalizeDatabase(json.data as Partial<SipkjDatabase>));
+          setDb(normalized);
           setSupabaseSync((prev) => ({
             ...prev,
-            lastSyncedAt: json.updatedAt,
+            lastSyncedAt: json.updatedAt as string,
             error: null,
           }));
         }
       } catch {
         // ignore transient network errors during background poll
       }
-    }, 20000);
+    }, 45000);
 
     return () => window.clearInterval(interval);
-  }, [supabaseSync.configured, supabaseSync.tableReady]);
+  }, [supabaseSync.configured, supabaseSync.tableReady, supabaseSync.unlocked, getAuthHeaders]);
 
   // Listen to storage events across tabs (e.g., volunteer link open in another tab)
   useEffect(() => {
@@ -360,7 +613,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     lastRemoteUpdatedAtRef.current = null;
     setSupabaseSync((prev) => ({ ...prev, workspaceId: clean, error: null }));
-    if (supabaseSync.configured && supabaseSync.tableReady) {
+    if (supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked) {
       void pullFromSupabaseInternal(clean, true);
     }
     return { ok: true, message: `Kode Workspace diubah ke "${clean}".` };
@@ -699,6 +952,206 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const optimizeDatabaseImages = useCallback(async () => {
+    const snapshot = dbRef.current;
+    let compressedCount = 0;
+    let savedBytes = 0;
+
+    const tryCompress = async (
+      src: string,
+      maxWidth: number,
+      quality: number,
+      preserveTransparency: boolean,
+      maxBytes: number
+    ): Promise<string> => {
+      if (!src || !src.startsWith('data:image')) return src;
+      const before = estimateDataUrlBytes(src);
+      if (before <= maxBytes) return src;
+      const out = await compressDataUrlImage(src, maxWidth, quality, preserveTransparency, maxBytes);
+      const after = estimateDataUrlBytes(out);
+      if (after < before) {
+        compressedCount += 1;
+        savedBytes += before - after;
+        return out;
+      }
+      return src;
+    };
+
+    const nextLogo = await tryCompress(snapshot.profil.logoDataUrl, 320, 0.8, true, 60_000);
+    const nextLogoKanan = await tryCompress(
+      snapshot.profil.logoKananDataUrl || '',
+      320,
+      0.8,
+      true,
+      60_000
+    );
+
+    const nextBarang = await Promise.all(
+      snapshot.penerimaanBarang.map(async (item) => ({
+        ...item,
+        fotoDataUrl: await tryCompress(item.fotoDataUrl, 640, 0.62, false, 52_000),
+      }))
+    );
+
+    const nextLimbah = await Promise.all(
+      snapshot.dataLimbah.map(async (item) => ({
+        ...item,
+        kategori: {
+          karbohidrat: {
+            ...item.kategori.karbohidrat,
+            fotoDataUrl: await tryCompress(
+              item.kategori.karbohidrat.fotoDataUrl,
+              640,
+              0.62,
+              false,
+              52_000
+            ),
+          },
+          proteinHewani: {
+            ...item.kategori.proteinHewani,
+            fotoDataUrl: await tryCompress(
+              item.kategori.proteinHewani.fotoDataUrl,
+              640,
+              0.62,
+              false,
+              52_000
+            ),
+          },
+          proteinNabati: {
+            ...item.kategori.proteinNabati,
+            fotoDataUrl: await tryCompress(
+              item.kategori.proteinNabati.fotoDataUrl,
+              640,
+              0.62,
+              false,
+              52_000
+            ),
+          },
+          sayuran: {
+            ...item.kategori.sayuran,
+            fotoDataUrl: await tryCompress(item.kategori.sayuran.fotoDataUrl, 640, 0.62, false, 52_000),
+          },
+          buahBuahan: {
+            ...item.kategori.buahBuahan,
+            fotoDataUrl: await tryCompress(
+              item.kategori.buahBuahan.fotoDataUrl,
+              640,
+              0.62,
+              false,
+              52_000
+            ),
+          },
+        },
+      }))
+    );
+
+    const savedKb = Math.round(savedBytes / 1024);
+    if (compressedCount === 0) {
+      return {
+        ok: true,
+        compressedCount: 0,
+        savedKb: 0,
+        message: 'Semua foto dan logo sudah berukuran optimal.',
+      };
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      profil: {
+        ...prev.profil,
+        logoDataUrl: nextLogo,
+        logoKananDataUrl: nextLogoKanan,
+      },
+      penerimaanBarang: nextBarang,
+      dataLimbah: nextLimbah,
+    }));
+
+    return {
+      ok: true,
+      compressedCount,
+      savedKb,
+      message: `${compressedCount} gambar berhasil dikompres ulang (hemat ${savedKb.toLocaleString('id-ID')} KB).`,
+    };
+  }, []);
+
+  const pruneOldPhotos = useCallback((daysOld = 30) => {
+    const cutoffMs = Date.now() - daysOld * 24 * 60 * 60 * 1000;
+    const isOlderThanCutoff = (dateStr?: string) => {
+      if (!dateStr) return false;
+      const t = new Date(dateStr).getTime();
+      return !Number.isNaN(t) && t < cutoffMs;
+    };
+
+    const snapshot = dbRef.current;
+    let clearedCount = 0;
+    let savedBytes = 0;
+
+    const clearIfOld = (foto: string, dateStr?: string): string => {
+      if (!foto || !isOlderThanCutoff(dateStr)) return foto;
+      clearedCount += 1;
+      savedBytes += estimateDataUrlBytes(foto);
+      return '';
+    };
+
+    const nextBarang = snapshot.penerimaanBarang.map((item) => ({
+      ...item,
+      fotoDataUrl: clearIfOld(item.fotoDataUrl, item.tanggal || item.createdAt),
+    }));
+
+    const nextLimbah = snapshot.dataLimbah.map((item) => ({
+      ...item,
+      kategori: {
+        karbohidrat: {
+          ...item.kategori.karbohidrat,
+          fotoDataUrl: clearIfOld(item.kategori.karbohidrat.fotoDataUrl, item.tanggal || item.createdAt),
+        },
+        proteinHewani: {
+          ...item.kategori.proteinHewani,
+          fotoDataUrl: clearIfOld(
+            item.kategori.proteinHewani.fotoDataUrl,
+            item.tanggal || item.createdAt
+          ),
+        },
+        proteinNabati: {
+          ...item.kategori.proteinNabati,
+          fotoDataUrl: clearIfOld(
+            item.kategori.proteinNabati.fotoDataUrl,
+            item.tanggal || item.createdAt
+          ),
+        },
+        sayuran: {
+          ...item.kategori.sayuran,
+          fotoDataUrl: clearIfOld(item.kategori.sayuran.fotoDataUrl, item.tanggal || item.createdAt),
+        },
+        buahBuahan: {
+          ...item.kategori.buahBuahan,
+          fotoDataUrl: clearIfOld(item.kategori.buahBuahan.fotoDataUrl, item.tanggal || item.createdAt),
+        },
+      },
+    }));
+
+    const savedKb = Math.round(savedBytes / 1024);
+    if (clearedCount === 0) {
+      return {
+        clearedCount: 0,
+        savedKb: 0,
+        message: `Tidak ada foto dokumentasi yang lebih lama dari ${daysOld} hari.`,
+      };
+    }
+
+    setDb((prev) => ({
+      ...prev,
+      penerimaanBarang: nextBarang,
+      dataLimbah: nextLimbah,
+    }));
+
+    return {
+      clearedCount,
+      savedKb,
+      message: `${clearedCount} foto lama (> ${daysOld} hari) dibersihkan tanpa menghapus catatan angka (hemat ${savedKb.toLocaleString('id-ID')} KB).`,
+    };
+  }, []);
+
   const resetToSeed = () => {
     setDb(INITIAL_SEED_DATA);
   };
@@ -709,9 +1162,14 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         db,
         supabaseSync,
         setWorkspaceId,
-        pushToSupabase,
+        pushToSupabase: () => pushToSupabaseInternal(workspaceIdRef.current, dbRef.current, true),
         pullFromSupabase,
         refreshSupabaseStatus,
+        unlockSync,
+        claimSyncPasscode,
+        lockSync,
+        optimizeDatabaseImages,
+        pruneOldPhotos,
         updateProfil,
         upsertInstansi,
         upsertManyInstansi,

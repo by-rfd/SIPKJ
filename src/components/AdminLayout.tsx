@@ -13,6 +13,7 @@ import {
   FolderDown,
   Home,
   LayoutDashboard,
+  Lock,
   Menu,
   PackageCheck,
   Plus,
@@ -21,6 +22,7 @@ import {
   Settings,
   Trash2,
   Truck,
+  Unlock,
   UserCheck,
   Users,
   UtensilsCrossed,
@@ -106,7 +108,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onOpenVolunteerRoute,
   children,
 }) => {
-  const { db } = useSipkjStore();
+  const { db, supabaseSync, unlockSync, claimSyncPasscode } = useSipkjStore();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [plusSheetOpen, setPlusSheetOpen] = useState(false);
@@ -114,6 +116,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [quickQuery, setQuickQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [quickPasscode, setQuickPasscode] = useState('');
+  const [quickAuthError, setQuickAuthError] = useState<string | null>(null);
 
   const baseUrl =
     typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
@@ -490,6 +494,70 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
         {/* Animated Page Container (extra pb-24 on mobile to clear fixed bottom bar) */}
         <main className="flex-1 px-4 pt-3 pb-24 lg:p-8 max-w-[1480px] w-full mx-auto">
+          {supabaseSync.configured &&
+            supabaseSync.tableReady &&
+            supabaseSync.authRequired &&
+            !supabaseSync.unlocked && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setQuickAuthError(null);
+                  const res =
+                    supabaseSync.authMode === 'unclaimed'
+                      ? await claimSyncPasscode(quickPasscode)
+                      : await unlockSync(quickPasscode);
+                  if (!res.ok) {
+                    setQuickAuthError(res.message);
+                  } else {
+                    setQuickPasscode('');
+                  }
+                }}
+                className="mb-5 rounded-2xl border border-blue-200 bg-white/95 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 no-print"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#0F296B]">
+                      {supabaseSync.authMode === 'unclaimed'
+                        ? 'Buat Passcode Admin Cloud (Min. 6 Karakter)'
+                        : 'Sinkronisasi Cloud Terkunci'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {quickAuthError ||
+                        (supabaseSync.authMode === 'unclaimed'
+                          ? 'Atur passcode pertama kali untuk mengaktifkan sinkronisasi Supabase.'
+                          : 'Masukkan passcode admin agar perubahan otomatis tersimpan ke Supabase.')}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="password"
+                    value={quickPasscode}
+                    onChange={(e) => setQuickPasscode(e.target.value)}
+                    placeholder={
+                      supabaseSync.authMode === 'unclaimed'
+                        ? 'Buat passcode baru...'
+                        : 'Passcode admin...'
+                    }
+                    className="w-44 px-3 py-1.5 text-xs border border-blue-200 rounded-xl bg-[#F4F8FF]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={supabaseSync.syncing}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl btn-blue-gradient text-xs font-semibold disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>
+                      {supabaseSync.authMode === 'unclaimed' ? 'Aktifkan' : 'Buka'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+
           <AnimatePresence mode="wait">
             <motion.div
               key={activeMenu}
