@@ -1,0 +1,6 @@
+{
+  "name": "SIPKJ - Sistem Informasi Pengelolaan SPPG Kramatjaya",
+  "description": "Aplikasi administrasi terpadu SPPG Kramatjaya untuk pengelolaan penerima manfaat, POP, driver & surat jalan, penerimaan barang, data limbah, BNBA, dan pelaporan.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
