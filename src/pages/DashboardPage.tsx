@@ -758,9 +758,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
 
               <div>
-                <h2 className="font-display text-base font-bold text-[#0F172A]">
-                  SIPKJ · {db.profil.namaInstansi}
-                </h2>
+                <h2 className="font-display text-base font-bold text-[#0F172A]">SIPKJ</h2>
                 <p className="text-xs text-slate-500">
                   {db.profil.kepalaSppg} · ID {db.profil.idSppg || 'GGT329QB'}
                 </p>

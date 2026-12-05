@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, CheckCircle2, Lock, PackageCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock } from 'lucide-react';
 import { PhotoUploadControl } from '../components/PhotoUploadControl';
 import { useSipkjStore } from '../store/useSipkjStore';
 import { formatTanggalID, todayISO } from '../utils/formatters';
@@ -65,14 +65,16 @@ export const RelawanPenerimaanPage: React.FC<RelawanPenerimaanPageProps> = ({ on
       {/* Mobile-First Sticky Header */}
       <header className="sticky top-0 z-30 h-16 bg-gradient-to-r from-[#0F296B] via-[#1D4ED8] to-[#0284C7] text-white px-4 flex items-center justify-between gap-3 shadow-md">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
-            <PackageCheck className="w-4 h-4" />
-          </div>
+          <img
+            src={db.profil.logoDataUrl || '/bgn-logo.svg'}
+            alt="Logo BGN"
+            className="w-9 h-9 rounded-full object-contain bg-white p-0.5 shrink-0 shadow-xs"
+          />
           <div className="min-w-0">
             <div className="font-display text-sm font-bold truncate">
               Relawan Penerimaan Barang
             </div>
-            <div className="text-[11px] text-white/80 truncate">{db.profil.namaInstansi}</div>
+            <div className="text-[11px] text-white/80 truncate">SIPKJ</div>
           </div>
         </div>
         <button

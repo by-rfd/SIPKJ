@@ -386,6 +386,27 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void refreshSupabaseStatus();
   }, [refreshSupabaseStatus]);
 
+  // Sinkronkan favicon & apple-touch-icon tab browser dengan Logo BGN yang diupload di Pengaturan
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const iconUrl = db.profil.logoDataUrl || '/bgn-logo.svg';
+    const links = document.querySelectorAll<HTMLLinkElement>(
+      "link[rel='icon'], link[rel='apple-touch-icon']"
+    );
+    links.forEach((link) => {
+      link.href = iconUrl;
+      if (link.rel === 'icon') {
+        link.type = iconUrl.startsWith('data:image/png')
+          ? 'image/png'
+          : iconUrl.startsWith('data:image/jpeg') || iconUrl.startsWith('data:image/jpg')
+            ? 'image/jpeg'
+            : iconUrl.startsWith('data:image/webp')
+              ? 'image/webp'
+              : 'image/svg+xml';
+      }
+    });
+  }, [db.profil.logoDataUrl]);
+
   // Simpan ke localStorage & jadwalkan push otomatis ke Supabase saat ada perubahan lokal
   useEffect(() => {
     try {

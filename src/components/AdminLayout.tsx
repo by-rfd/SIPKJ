@@ -180,11 +180,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           />
           {!collapsed && (
             <div className="min-w-0">
-              <div className="font-display font-bold text-lg tracking-tight text-white truncate leading-tight">
+              <div className="font-display font-bold text-xl tracking-tight text-white truncate leading-tight">
                 SIPKJ
-              </div>
-              <div className="text-[11px] text-sky-100/80 truncate">
-                {db.profil.namaInstansi}
               </div>
             </div>
           )}
@@ -246,8 +243,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </motion.button>
         {!collapsed && (
           <div className="text-[11px] text-sky-100/70 px-1 leading-relaxed">
-            <div className="font-semibold text-white/90">SIPKJ Admin Portal</div>
-            <div>ID SPPG: {db.profil.idSppg || 'GGT329QB'}</div>
+            <div className="font-semibold text-white/90">SIPKJ</div>
           </div>
         )}
       </div>
@@ -262,10 +258,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     .toUpperCase();
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
       {/* Desktop Sticky Sidebar */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen no-print transition-all duration-300 ${
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen self-start no-print transition-all duration-300 ${
           sidebarCollapsed ? 'w-[84px]' : 'w-[258px]'
         }`}
       >
@@ -284,12 +280,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 className="w-9 h-9 rounded-full object-contain bg-white border border-blue-100 p-0.5 shrink-0 shadow-xs"
               />
               <div className="min-w-0">
-                <div className="font-display text-[15px] font-bold text-[#0F172A] truncate leading-tight">
+                <div className="font-display text-base font-bold text-[#0F172A] truncate leading-tight">
                   SIPKJ
                 </div>
-                <p className="text-[10.5px] text-slate-500 truncate">
-                  {db.profil.namaInstansi} · ID {db.profil.idSppg || 'GGT329QB'}
-                </p>
               </div>
             </div>
           ) : (
@@ -307,7 +300,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   {MENU_TITLE_MAP[activeMenu]}
                 </h1>
                 <p className="text-[10.5px] text-slate-500 truncate">
-                  SIPKJ · {db.profil.namaInstansi}
+                  SIPKJ
                 </p>
               </div>
             </div>
