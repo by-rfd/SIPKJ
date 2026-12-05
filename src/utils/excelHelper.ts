@@ -706,14 +706,16 @@ export function mapRowsToBnba(
     usiaHpht?: string;
     namaWali?: string;
   },
-  existingNames: Set<string>
+  existingNames: Set<string>,
+  defaultInstansiOverride?: string
 ): ParsedBnbaRow[] {
   const seenInBatch = new Set<string>();
   return rows.map((row, idx) => {
     const nama = (mapping.nama ? row[mapping.nama] : '')?.trim() || '';
     const nikNisn = (mapping.nikNisn ? row[mapping.nikNisn] : '')?.trim() || '';
     const alamat = (mapping.alamat ? row[mapping.alamat] : '')?.trim() || '';
-    const namaInstansi = (mapping.instansi ? row[mapping.instansi] : '')?.trim() || 'Umum / Belum Terpetakan';
+    const mappedInst = (mapping.instansi ? row[mapping.instansi] : '')?.trim() || '';
+    const namaInstansi = mappedInst || defaultInstansiOverride?.trim() || 'Umum / Belum Terpetakan';
     const rawKategori = (mapping.kategori ? row[mapping.kategori] : '')?.trim() || '';
 
     const kategori = parseKategoriFromText(rawKategori || namaInstansi);
@@ -739,7 +741,10 @@ export function mapRowsToBnba(
       }
     }
 
-    const key = `${nama.toLowerCase()}|${namaInstansi.toLowerCase()}`;
+    const cleanNik = nikNisn.replace(/\s+/g, '').toLowerCase();
+    const key = cleanNik && cleanNik !== '-'
+      ? `${nama.toLowerCase()}|nik:${cleanNik}`
+      : `${nama.toLowerCase()}|inst:${namaInstansi.toLowerCase()}`;
     let valid = true;
     let alasanInvalid: string | undefined;
 
@@ -748,7 +753,7 @@ export function mapRowsToBnba(
       alasanInvalid = 'Nama kosong';
     } else if (existingNames.has(key) || seenInBatch.has(key)) {
       valid = false;
-      alasanInvalid = 'Duplikat nama pada instansi sama';
+      alasanInvalid = cleanNik && cleanNik !== '-' ? 'Duplikat Nama & NIK sudah terdaftar' : 'Duplikat nama pada instansi sama';
     } else {
       seenInBatch.add(key);
     }

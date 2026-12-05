@@ -31,6 +31,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { AdminMenuKey } from '../types/sipkj';
 import { useSipkjStore } from '../store/useSipkjStore';
+import { ScrollProgressBar } from './ScrollEffects';
 
 interface AdminLayoutProps {
   activeMenu: AdminMenuKey;
@@ -163,17 +164,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       {/* Subtle decorative radial highlights */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -left-16 w-64 h-64 rounded-full bg-sky-400/15 blur-3xl"
+        className="pointer-events-none absolute -top-24 -left-16 w-64 h-64 rounded-full bg-sky-400/15 blur-3xl animate-sipkj-float"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-10 -right-12 w-52 h-52 rounded-full bg-cyan-300/10 blur-2xl"
+        className="pointer-events-none absolute bottom-10 -right-12 w-52 h-52 rounded-full bg-cyan-300/12 blur-2xl animate-sipkj-float"
       />
 
       {/* Brand Header */}
       <div className="relative z-10 px-5 pt-6 pb-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <img
+          <motion.img
+            whileHover={{ rotate: 8, scale: 1.06 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 20 }}
             src={db.profil.logoDataUrl || '/bgn-logo.svg'}
             alt="Logo BGN"
             className="w-10 h-10 rounded-full object-contain bg-white p-0.5 shrink-0 shadow-md"
@@ -205,8 +208,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   <motion.button
                     key={item.key}
                     type="button"
-                    whileHover={active ? undefined : { x: 3 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileHover={active ? undefined : { x: 4 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                     title={collapsed ? item.label : undefined}
                     onClick={() => onSelectMenu(item.key)}
                     className={`w-full flex items-center gap-3 px-4 py-2.5 text-[13px] transition-colors duration-200 text-left ${
@@ -215,11 +219,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                         : 'rounded-l-full text-blue-100/85 hover:bg-white/12 hover:text-white font-medium'
                     }`}
                   >
-                    <Icon
-                      className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 ${
-                        active ? 'text-[#1D4ED8] scale-105' : 'text-sky-200/85'
-                      }`}
-                    />
+                    <motion.span
+                      animate={active ? { scale: [1, 1.18, 1.06], rotate: [0, -6, 0] } : { scale: 1, rotate: 0 }}
+                      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                      className="inline-flex shrink-0"
+                    >
+                      <Icon
+                        className={`w-[18px] h-[18px] ${
+                          active ? 'text-[#1D4ED8]' : 'text-sky-200/85'
+                        }`}
+                      />
+                    </motion.span>
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </motion.button>
                 );
@@ -259,9 +269,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
+      <ScrollProgressBar />
       {/* Desktop Sticky Sidebar */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen self-start no-print transition-all duration-300 ${
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen self-start no-print transition-[width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[84px]' : 'w-[258px]'
         }`}
       >
@@ -531,18 +542,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           )}
 
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeMenu}
-              initial={{ opacity: 0, y: 14, scale: 0.995 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="min-w-0 max-w-full"
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={activeMenu}
+            initial={{ opacity: 0, y: 18, scale: 0.986 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 310, damping: 28, mass: 0.72 }}
+            className="min-w-0 max-w-full will-change-transform"
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
 
@@ -615,36 +623,59 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             }}
           >
             <div className="relative h-[64px]">
-              {/* Sliding SVG Concave Notch Surface */}
-              <div className="absolute inset-0 flex rounded-[22px] overflow-hidden pointer-events-none">
-                <div
-                  className="h-full bg-white transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                  style={{ width: `max(0px, calc(${activeTabIdx * 20 + 10}% - 35px))` }}
-                />
-                <svg
-                  width="70"
-                  height="64"
-                  viewBox="0 0 70 64"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="shrink-0 h-full block"
-                  aria-hidden="true"
+              {/* Sliding SVG Concave Notch Surface — 100% GPU translate3d */}
+              <div className="absolute inset-0 rounded-[22px] overflow-hidden pointer-events-none">
+                <motion.div
+                  className="relative w-full h-full will-change-transform"
+                  initial={false}
+                  animate={{ x: `${activeTabIdx * 20 + 10}%` }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 28, mass: 0.68 }}
                 >
-                  <path
-                    d="M0 0H3C8 0 10.5 3.5 12 9.5C15 21.5 23.5 28.5 35 28.5C46.5 28.5 55 21.5 58 9.5C59.5 3.5 62 0 67 0H70V64H0V0Z"
-                    fill="#FFFFFF"
-                  />
-                </svg>
-                <div className="flex-1 min-w-0 h-full bg-white" />
+                  <div
+                    className="absolute top-0 bottom-0 flex"
+                    style={{
+                      left: 'calc(-100% - 35px)',
+                      width: 'calc(200% + 70px)',
+                    }}
+                  >
+                    <div className="flex-1 h-full bg-white" />
+                    <svg
+                      width="70"
+                      height="64"
+                      viewBox="0 0 70 64"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      className="shrink-0 h-full block"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M0 0H3C8 0 10.5 3.5 12 9.5C15 21.5 23.5 28.5 35 28.5C46.5 28.5 55 21.5 58 9.5C59.5 3.5 62 0 67 0H70V64H0V0Z"
+                        fill="#FFFFFF"
+                      />
+                    </svg>
+                    <div className="flex-1 h-full bg-white" />
+                  </div>
+                </motion.div>
               </div>
 
-              {/* Floating Circular Active Bubble */}
-              <div
-                className="pointer-events-none absolute -top-[19px] w-[44px] h-[44px] rounded-full bg-white border-[2.5px] border-[#4338CA] shadow-[0_6px_16px_rgba(67,56,202,0.28)] flex items-center justify-center z-20 transition-[left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                style={{ left: `calc(${activeTabIdx * 20 + 10}% - 22px)` }}
+              {/* Floating Circular Active Bubble — 100% GPU translate3d */}
+              <motion.div
+                className="pointer-events-none absolute -top-[19px] left-0 w-full z-20 will-change-transform"
+                initial={false}
+                animate={{ x: `${activeTabIdx * 20 + 10}%` }}
+                transition={{ type: 'spring', stiffness: 460, damping: 28, mass: 0.68 }}
               >
-                <ActiveIcon className="w-5 h-5 text-[#4338CA] stroke-[2.2] fill-[#4338CA]/15" />
-              </div>
+                <div className="-ml-[22px] w-[44px] h-[44px] rounded-full bg-white border-[2.5px] border-[#4338CA] shadow-[0_8px_20px_rgba(67,56,202,0.32)] flex items-center justify-center">
+                  <motion.div
+                    key={activeTabIdx}
+                    initial={{ scale: 0.45, y: 7, opacity: 0 }}
+                    animate={{ scale: 1, y: 0, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+                  >
+                    <ActiveIcon className="w-5 h-5 text-[#4338CA] stroke-[2.2] fill-[#4338CA]/15" />
+                  </motion.div>
+                </div>
+              </motion.div>
 
               {/* 5 Interactive Tab Destinations */}
               <div className="relative z-10 grid grid-cols-5 h-full">

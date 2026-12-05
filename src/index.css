@@ -52,11 +52,26 @@
   border-radius: 1.25rem;
   border: 1px solid rgba(191, 219, 254, 0.55);
   box-shadow: 0 8px 28px rgba(15, 41, 107, 0.05);
-  transition: box-shadow 0.24s ease, border-color 0.24s ease, transform 0.24s ease;
+  transition: box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sipkj-card:hover {
-  box-shadow: 0 12px 34px rgba(29, 78, 216, 0.08);
+  box-shadow: 0 14px 36px rgba(29, 78, 216, 0.095);
+}
+
+@keyframes sipkj-float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(8px, -10px, 0) scale(1.06);
+  }
+}
+
+.animate-sipkj-float {
+  animation: sipkj-float-slow 7s ease-in-out infinite;
 }
 
 .btn-blue-gradient {

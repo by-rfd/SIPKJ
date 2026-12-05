@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Download,
   Edit2,
@@ -34,6 +35,27 @@ import {
 } from '../utils/excelHelper';
 import { parseBnbaPdfFile } from '../utils/pdfBnbaParser';
 import { exportBnbaByInstansiPDF, exportBnbaListPDF } from '../utils/pdfGenerator';
+import { AnimatedNumber, ScrollReveal } from '../components/ScrollEffects';
+
+interface StagedRowEdit {
+  nama?: string;
+  nikNisn?: string;
+  alamat?: string;
+  namaInstansi?: string;
+  kategori?: KategoriSasaran;
+  tanggalLahir?: string;
+  usia?: string;
+  hpht?: string;
+  namaWali?: string;
+}
+
+interface StagedRowItem {
+  uid: string;
+  raw: Record<string, string>;
+  edit?: StagedRowEdit;
+}
+
+type MappedStagedRow = ParsedBnbaRow & { uid: string };
 
 export const UploadBnbaPage: React.FC = () => {
   const {
@@ -65,7 +87,7 @@ export const UploadBnbaPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
-  const [rawRows, setRawRows] = useState<Record<string, string>[]>([]);
+  const [stagedRows, setStagedRows] = useState<StagedRowItem[]>([]);
   const [mapping, setMapping] = useState({
     nama: '',
     nikNisn: '',
@@ -78,8 +100,12 @@ export const UploadBnbaPage: React.FC = () => {
     usiaHpht: '',
     namaWali: '',
   });
-  const [overrides, setOverrides] = useState<Record<number, KategoriSasaran>>({});
+  const [editingStagedUid, setEditingStagedUid] = useState<string | null>(null);
+  const [stagedDraft, setStagedDraft] = useState<StagedRowEdit>({});
   const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [isStructuredPdf, setIsStructuredPdf] = useState(false);
+  const [showManualMapping, setShowManualMapping] = useState(true);
+  const [importTargetInstansi, setImportTargetInstansi] = useState('');
 
   // Manual CRUD modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -100,7 +126,12 @@ export const UploadBnbaPage: React.FC = () => {
   const existingNamesSet = useMemo(() => {
     const s = new Set<string>();
     db.individu.forEach((ind) => {
-      s.add(`${ind.nama.toLowerCase()}|${ind.namaInstansi.toLowerCase()}`);
+      const cleanNik = (ind.nikNisn || '').replace(/\s+/g, '').toLowerCase();
+      if (cleanNik && cleanNik !== '-') {
+        s.add(`${ind.nama.toLowerCase()}|nik:${cleanNik}`);
+      } else {
+        s.add(`${ind.nama.toLowerCase()}|inst:${ind.namaInstansi.toLowerCase()}`);
+      }
     });
     return s;
   }, [db.individu]);
@@ -167,31 +198,45 @@ export const UploadBnbaPage: React.FC = () => {
   const handleFile = async (file: File) => {
     setErrorMsg('');
     setSavedCount(null);
-    setOverrides({});
+    setEditingStagedUid(null);
+    setStagedDraft({});
     setLoading(true);
     setFileName(file.name);
+
+    const wrapStaged = (rows: Record<string, string>[]): StagedRowItem[] => {
+      const stamp = Date.now();
+      return rows.map((raw, i) => ({
+        uid: `staged-${stamp}-${i}`,
+        raw,
+      }));
+    };
 
     try {
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) {
         setFileType('excel');
+        setIsStructuredPdf(false);
+        setShowManualMapping(true);
         const res = await parseRawExcelSheet(file);
         if (res.rows.length === 0) {
           setErrorMsg('File Excel/CSV tidak memiliki baris data yang terbaca.');
         }
         setHeaders(res.headers);
-        setRawRows(res.rows);
+        setStagedRows(wrapStaged(res.rows));
         setMapping(autoDetectMapping(res.headers));
       } else if (lower.endsWith('.pdf')) {
         setFileType('pdf');
         const res = await parseBnbaPdfFile(file);
+        const structured = Boolean(res.isStructuredBumilBusuiBalita);
+        setIsStructuredPdf(structured);
+        setShowManualMapping(!structured);
         if (res.rows.length === 0) {
           setErrorMsg(
             'Tidak ditemukan struktur tabel teks pada file PDF. Pastikan PDF berbasis teks (bukan scan gambar).'
           );
         }
         setHeaders(res.headers);
-        setRawRows(res.rows);
+        setStagedRows(wrapStaged(res.rows));
         setMapping(autoDetectMapping(res.headers));
       } else {
         setErrorMsg('Format file tidak didukung. Gunakan .xlsx, .xls, .csv, atau .pdf');
@@ -205,22 +250,126 @@ export const UploadBnbaPage: React.FC = () => {
     }
   };
 
-  const mappedRows: ParsedBnbaRow[] = useMemo(() => {
-    if (rawRows.length === 0) return [];
-    const base = mapRowsToBnba(rawRows, mapping, existingNamesSet);
-    return base.map((r) => {
-      const overriddenCat = overrides[r.rowIndex];
-      if (!overriddenCat) return r;
+  const mappedRows: MappedStagedRow[] = useMemo(() => {
+    if (stagedRows.length === 0) return [];
+    const base = mapRowsToBnba(
+      stagedRows.map((s) => s.raw),
+      mapping,
+      existingNamesSet,
+      importTargetInstansi || undefined
+    );
+    const seenInBatch = new Set<string>();
+    return base.map((r, i) => {
+      const staged = stagedRows[i];
+      const edit = staged?.edit;
+      const kategori = edit?.kategori ?? r.kategori;
+      const nama = (edit?.nama !== undefined ? edit.nama : r.nama).trim();
+      const nikNisn = (edit?.nikNisn !== undefined ? edit.nikNisn : r.nikNisn).trim();
+      const alamat = (edit?.alamat !== undefined ? edit.alamat : r.alamat).trim();
+      const namaInstansi =
+        (edit?.namaInstansi !== undefined ? edit.namaInstansi : r.namaInstansi).trim() ||
+        'Umum / Belum Terpetakan';
+      const tanggalLahir = (
+        edit?.tanggalLahir !== undefined ? edit.tanggalLahir : r.tanggalLahir || ''
+      ).trim();
+      const usia = (edit?.usia !== undefined ? edit.usia : r.usia || '').trim();
+      const hpht = (edit?.hpht !== undefined ? edit.hpht : r.hpht || '').trim();
+      const namaWali = (edit?.namaWali !== undefined ? edit.namaWali : r.namaWali || '').trim();
+      const jenisPorsi = getPorsiByKategori(kategori);
+
+      const cleanNik = nikNisn.replace(/\s+/g, '').toLowerCase();
+      const key =
+        cleanNik && cleanNik !== '-'
+          ? `${nama.toLowerCase()}|nik:${cleanNik}`
+          : `${nama.toLowerCase()}|inst:${namaInstansi.toLowerCase()}`;
+
+      let valid = true;
+      let alasanInvalid: string | undefined;
+      if (!nama) {
+        valid = false;
+        alasanInvalid = 'Nama kosong';
+      } else if (existingNamesSet.has(key) || seenInBatch.has(key)) {
+        valid = false;
+        alasanInvalid =
+          cleanNik && cleanNik !== '-'
+            ? 'Duplikat Nama & NIK sudah terdaftar'
+            : 'Duplikat nama pada instansi sama';
+      } else {
+        seenInBatch.add(key);
+      }
+
       return {
         ...r,
-        kategori: overriddenCat,
-        jenisPorsi: getPorsiByKategori(overriddenCat),
+        uid: staged.uid,
+        rowIndex: i + 1,
+        nama,
+        nikNisn,
+        alamat,
+        namaInstansi,
+        kategori,
+        jenisPorsi,
+        tanggalLahir: tanggalLahir || undefined,
+        usia: usia || undefined,
+        hpht: hpht || undefined,
+        namaWali: namaWali || undefined,
+        valid,
+        alasanInvalid,
       };
     });
-  }, [rawRows, mapping, existingNamesSet, overrides]);
+  }, [stagedRows, mapping, existingNamesSet, importTargetInstansi]);
 
   const validRows = useMemo(() => mappedRows.filter((r) => r.valid), [mappedRows]);
   const invalidRows = useMemo(() => mappedRows.filter((r) => !r.valid), [mappedRows]);
+
+  const handleDeleteStagedRow = (uid: string) => {
+    setStagedRows((prev) => prev.filter((item) => item.uid !== uid));
+    if (editingStagedUid === uid) {
+      setEditingStagedUid(null);
+      setStagedDraft({});
+    }
+  };
+
+  const handleOpenEditStaged = (row: MappedStagedRow) => {
+    setEditingStagedUid(row.uid);
+    setStagedDraft({
+      nama: row.nama,
+      nikNisn: row.nikNisn,
+      alamat: row.alamat,
+      namaInstansi: row.namaInstansi,
+      kategori: row.kategori,
+      tanggalLahir: row.tanggalLahir || '',
+      usia: row.usia || '',
+      hpht: row.hpht || '',
+      namaWali: row.namaWali || '',
+    });
+  };
+
+  const handleSaveEditStaged = (uid: string) => {
+    setStagedRows((prev) =>
+      prev.map((item) =>
+        item.uid === uid
+          ? {
+              ...item,
+              edit: {
+                ...item.edit,
+                ...stagedDraft,
+              },
+            }
+          : item
+      )
+    );
+    setEditingStagedUid(null);
+    setStagedDraft({});
+  };
+
+  const handleClearStagedPreview = () => {
+    setStagedRows([]);
+    setHeaders([]);
+    setFileName('');
+    setIsStructuredPdf(false);
+    setEditingStagedUid(null);
+    setStagedDraft({});
+  };
 
   const handleSaveToDatabase = () => {
     if (validRows.length === 0) return;
@@ -244,9 +393,12 @@ export const UploadBnbaPage: React.FC = () => {
     });
     addManyIndividu(toInsert);
     setSavedCount(toInsert.length);
-    setRawRows([]);
+    setStagedRows([]);
     setHeaders([]);
     setFileName('');
+    setIsStructuredPdf(false);
+    setEditingStagedUid(null);
+    setStagedDraft({});
     setShowImportPanel(false);
   };
 
@@ -390,10 +542,11 @@ export const UploadBnbaPage: React.FC = () => {
       {/* KPI Ringkas Data PM BNBA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-          className="bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#3B82F6] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(29,78,216,0.22)] flex items-center gap-3.5"
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 25 }}
+          whileHover={{ y: -4, scale: 1.015 }}
+          className="bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#3B82F6] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(29,78,216,0.22)] flex items-center gap-3.5 will-change-transform"
         >
           <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
@@ -401,15 +554,16 @@ export const UploadBnbaPage: React.FC = () => {
           <div>
             <div className="text-[11px] text-white/85">Total Data PM (BNBA)</div>
             <div className="font-display text-2xl font-bold font-tabular">
-              {formatAngka(stats.total)} Jiwa
+              <AnimatedNumber value={stats.total} formatter={formatAngka} /> Jiwa
             </div>
           </div>
         </motion.div>
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.05 }}
-          className="bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(2,132,199,0.22)] flex items-center gap-3.5"
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 25, delay: 0.05 }}
+          whileHover={{ y: -4, scale: 1.015 }}
+          className="bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(2,132,199,0.22)] flex items-center gap-3.5 will-change-transform"
         >
           <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
@@ -417,15 +571,16 @@ export const UploadBnbaPage: React.FC = () => {
           <div>
             <div className="text-[11px] text-white/85">Porsi Besar</div>
             <div className="font-display text-2xl font-bold font-tabular">
-              {formatAngka(stats.besar)} Jiwa
+              <AnimatedNumber value={stats.besar} formatter={formatAngka} /> Jiwa
             </div>
           </div>
         </motion.div>
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.1 }}
-          className="bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(5,150,105,0.22)] flex items-center gap-3.5"
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 25, delay: 0.1 }}
+          whileHover={{ y: -4, scale: 1.015 }}
+          className="bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(5,150,105,0.22)] flex items-center gap-3.5 will-change-transform"
         >
           <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
@@ -433,15 +588,16 @@ export const UploadBnbaPage: React.FC = () => {
           <div>
             <div className="text-[11px] text-white/85">Porsi Kecil</div>
             <div className="font-display text-2xl font-bold font-tabular">
-              {formatAngka(stats.kecil)} Jiwa
+              <AnimatedNumber value={stats.kecil} formatter={formatAngka} /> Jiwa
             </div>
           </div>
         </motion.div>
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.15 }}
-          className="bg-gradient-to-br from-[#0D9488] via-[#14B8A6] to-[#2DD4BF] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(13,148,136,0.22)] flex items-center gap-3.5"
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 25, delay: 0.15 }}
+          whileHover={{ y: -4, scale: 1.015 }}
+          className="bg-gradient-to-br from-[#0D9488] via-[#14B8A6] to-[#2DD4BF] text-white rounded-[20px] p-4 shadow-[0_12px_28px_rgba(13,148,136,0.22)] flex items-center gap-3.5 will-change-transform"
         >
           <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5" />
@@ -449,7 +605,7 @@ export const UploadBnbaPage: React.FC = () => {
           <div>
             <div className="text-[11px] text-white/85">Unit Tercakup</div>
             <div className="font-display text-2xl font-bold font-tabular">
-              {formatAngka(stats.unitCount)} Unit
+              <AnimatedNumber value={stats.unitCount} formatter={formatAngka} /> Unit
             </div>
           </div>
         </motion.div>
@@ -605,10 +761,11 @@ export const UploadBnbaPage: React.FC = () => {
       <AnimatePresence>
         {showImportPanel && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden space-y-4"
+            initial={{ opacity: 0, y: -10, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.99 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4 will-change-transform"
           >
             <div className="sipkj-card p-5 space-y-4 border-2 border-blue-200/70">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -617,7 +774,7 @@ export const UploadBnbaPage: React.FC = () => {
                     Import Data PM dari Excel (.xlsx/.xls/.csv) atau PDF (.pdf)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Sistem otomatis mendeteksi Porsi Besar & Porsi Kecil berdasarkan jenjang sasaran
+                    Otomatis membaca Ibu Hamil (Nama, NIK, Usia, HPHT), Ibu Menyusui (Nama Ibu, NIK, Nama Anak, Tgl Lahir Anak), dan Balita (Nama Balita, NIK, Tgl Lahir Balita, Nama Ibu)
                   </p>
                 </div>
                 <button
@@ -673,131 +830,508 @@ export const UploadBnbaPage: React.FC = () => {
                 </div>
               )}
 
-              {headers.length > 0 && rawRows.length > 0 && (
+              {headers.length > 0 && stagedRows.length > 0 && (
                 <div className="space-y-4">
                   <div className="bg-[#F4F8FF] border border-blue-100 rounded-2xl p-4 space-y-3">
-                    <div className="text-xs font-bold text-[#0F172A] flex items-center gap-2">
-                      {fileType === 'pdf' ? (
-                        <FileText className="w-4 h-4 text-rose-600" />
-                      ) : (
-                        <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                      )}
-                      <span>Pemetaan Kolom ({formatAngka(rawRows.length)} baris terdeteksi)</span>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs font-bold text-[#0F172A] flex items-center gap-2">
+                        {fileType === 'pdf' ? (
+                          <FileText className="w-4 h-4 text-rose-600" />
+                        ) : (
+                          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                        )}
+                        <span>
+                          {isStructuredPdf
+                            ? `Format PDF Bumil / Busui / Balita Terdeteksi (${formatAngka(stagedRows.length)} baris)`
+                            : `Pemetaan Kolom (${formatAngka(stagedRows.length)} baris terdeteksi)`}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={importTargetInstansi}
+                          onChange={(e) => setImportTargetInstansi(e.target.value)}
+                          className="px-3 py-1.5 text-xs border border-blue-200 rounded-xl bg-white text-[#0F172A]"
+                        >
+                          <option value="">Unit Asal: Otomatis dari File / Umum</option>
+                          {db.instansi.map((inst) => (
+                            <option key={inst.id} value={inst.nama}>
+                              {inst.nama} ({inst.jenis})
+                            </option>
+                          ))}
+                        </select>
+                        {isStructuredPdf && (
+                          <button
+                            type="button"
+                            onClick={() => setShowManualMapping((v) => !v)}
+                            className="px-3 py-1.5 text-[11px] font-semibold rounded-xl border border-blue-200 bg-white hover:bg-blue-50 text-[#1D4ED8]"
+                          >
+                            {showManualMapping ? 'Sembunyikan Mapping' : 'Atur Pemetaan Kolom'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                      {[
-                        { key: 'nama', label: 'Kolom Nama *' },
-                        { key: 'nikNisn', label: 'Kolom NIK / NIJ / NISN' },
-                        { key: 'alamat', label: 'Kolom Alamat' },
-                        { key: 'instansi', label: 'Kolom Sekolah / Posyandu' },
-                        { key: 'kategori', label: 'Kolom Jenjang / Sasaran' },
-                        { key: 'tanggalLahir', label: 'Kolom Tanggal Lahir' },
-                        { key: 'usia', label: 'Kolom Usia (Bumil)' },
-                        { key: 'hpht', label: 'Kolom HPHT (Bumil)' },
-                        { key: 'usiaHpht', label: 'Kolom Usia / HPHT (Gabungan)' },
-                        { key: 'namaWali', label: 'Kolom Nama Anak / Ibu / Wali' },
-                      ].map((field) => (
-                        <div key={field.key}>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            {field.label}
-                          </label>
-                          <select
-                            value={mapping[field.key as keyof typeof mapping]}
-                            onChange={(e) =>
-                              setMapping((prev) => ({ ...prev, [field.key]: e.target.value }))
-                            }
-                            className="w-full px-2.5 py-1.5 text-xs border border-blue-100 rounded-xl bg-white"
-                          >
-                            <option value="">-- Tidak Dipakai --</option>
-                            {headers.map((h) => (
-                              <option key={h} value={h}>
-                                {h}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ))}
-                    </div>
+                    {isStructuredPdf && !showManualMapping && (
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Hanya kolom inti yang dibaca: <strong>Ibu Hamil</strong> (Nama Ibu Hamil, NIK, Usia Ibu Hamil, HPHT) ·{' '}
+                        <strong>Ibu Menyusui</strong> (Nama Ibu, NIK, Nama Anak, Tanggal Lahir Anak) ·{' '}
+                        <strong>Balita</strong> (Nama Balita, NIK, Tanggal Lahir Balita, Nama Ibu). Anda bisa mengedit atau menghapus baris di bawah sebelum disimpan.
+                      </p>
+                    )}
+
+                    {showManualMapping && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                        {[
+                          { key: 'nama', label: 'Kolom Nama *' },
+                          { key: 'nikNisn', label: 'Kolom NIK / NIJ / NISN' },
+                          { key: 'alamat', label: 'Kolom Alamat' },
+                          { key: 'instansi', label: 'Kolom Sekolah / Posyandu' },
+                          { key: 'kategori', label: 'Kolom Jenjang / Sasaran' },
+                          { key: 'tanggalLahir', label: 'Kolom Tanggal Lahir' },
+                          { key: 'usia', label: 'Kolom Usia (Bumil)' },
+                          { key: 'hpht', label: 'Kolom HPHT (Bumil)' },
+                          { key: 'usiaHpht', label: 'Kolom Usia / HPHT (Gabungan)' },
+                          { key: 'namaWali', label: 'Kolom Nama Anak / Ibu / Wali' },
+                        ].map((field) => (
+                          <div key={field.key}>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              {field.label}
+                            </label>
+                            <select
+                              value={mapping[field.key as keyof typeof mapping]}
+                              onChange={(e) =>
+                                setMapping((prev) => ({ ...prev, [field.key]: e.target.value }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs border border-blue-100 rounded-xl bg-white"
+                            >
+                              <option value="">-- Tidak Dipakai --</option>
+                              {headers.map((h) => (
+                                <option key={h} value={h}>
+                                  {h}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="border border-blue-100 rounded-2xl overflow-hidden bg-white">
-                    <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-xs text-slate-700 font-tabular">
                         Valid siap simpan:{' '}
                         <strong className="text-emerald-600">{formatAngka(validRows.length)}</strong> ·
                         Dilewati:{' '}
                         <strong className="text-rose-600">{formatAngka(invalidRows.length)}</strong>
                       </div>
-                      <button
-                        type="button"
-                        disabled={validRows.length === 0}
-                        onClick={handleSaveToDatabase}
-                        className="px-4 py-2 rounded-xl btn-blue-gradient disabled:opacity-50 text-xs font-semibold"
-                      >
-                        Simpan {formatAngka(validRows.length)} Data Valid ke Data PM
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleClearStagedPreview}
+                          className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600"
+                        >
+                          Batal / Bersihkan
+                        </button>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.96 }}
+                          disabled={validRows.length === 0}
+                          onClick={handleSaveToDatabase}
+                          className="px-4 py-2 rounded-xl btn-blue-gradient disabled:opacity-50 text-xs font-semibold"
+                        >
+                          Simpan {formatAngka(validRows.length)} Data Valid ke Data PM
+                        </motion.button>
+                      </div>
                     </div>
 
-                    <div className="max-h-[360px] overflow-y-auto p-3 space-y-2">
-                      {mappedRows.map((row) => (
-                        <div
-                          key={row.rowIndex}
-                          className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
-                            row.valid
-                              ? 'border-slate-200 bg-white'
-                              : 'border-rose-200 bg-rose-50/60'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[11px] text-slate-500 font-tabular">
-                              Baris {row.rowIndex} · {row.namaInstansi} · NIK/NISN: {row.nikNisn || '-'}
-                            </div>
-                            <div className="font-semibold text-[#0F172A] truncate">
-                              {row.nama || <span className="text-rose-600 italic">(kosong)</span>}
-                            </div>
-                          </div>
+                    <datalist id="staged-instansi-list">
+                      {instansiNames.map((nama) => (
+                        <option key={nama} value={nama} />
+                      ))}
+                    </datalist>
 
-                          <div className="flex flex-wrap items-center gap-3">
-                            <select
-                              value={row.kategori}
-                              onChange={(e) =>
-                                setOverrides((prev) => ({
-                                  ...prev,
-                                  [row.rowIndex]: e.target.value as KategoriSasaran,
-                                }))
-                              }
-                              className="px-2.5 py-1 text-xs border border-blue-100 rounded-lg bg-white"
-                            >
-                              {KATEGORI_SASARAN_LIST.map((k) => (
-                                <option key={k.kode} value={k.kode}>
-                                  {k.label}
-                                </option>
-                              ))}
-                            </select>
+                    <div className="max-h-[420px] overflow-y-auto p-3 space-y-2.5">
+                      <AnimatePresence mode="popLayout">
+                        {mappedRows.map((row) => {
+                          const isEditingRow = editingStagedUid === row.uid;
+                          const draftKat = stagedDraft.kategori ?? row.kategori;
+                          const isBumil = row.kategori === 'BUMIL';
+                          const isBusui = row.kategori === 'BUSUI';
+                          const isBalita = row.kategori === 'BALITA';
 
-                            <span
-                              className={`text-xs font-semibold whitespace-nowrap ${
-                                row.jenisPorsi === 'Besar'
-                                  ? 'text-[#1D4ED8]'
-                                  : 'text-emerald-600'
+                          return (
+                            <motion.div
+                              key={row.uid}
+                              layout
+                              initial={{ opacity: 0, y: 8 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, x: -24, scale: 0.96 }}
+                              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                              className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                                isEditingRow
+                                  ? 'border-blue-300 bg-[#F4F8FF]/90 shadow-sm'
+                                  : row.valid
+                                    ? 'border-slate-200 bg-white'
+                                    : 'border-rose-200 bg-rose-50/60'
                               }`}
                             >
-                              Porsi {row.jenisPorsi}
-                            </span>
+                              {isEditingRow ? (
+                                <div className="space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-blue-100">
+                                    <span className="font-bold text-[#1D4ED8] text-xs">
+                                      Edit Baris {row.rowIndex} Sebelum Disimpan
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingStagedUid(null);
+                                          setStagedDraft({});
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                                      >
+                                        Batal
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSaveEditStaged(row.uid)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-semibold"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        <span>Terapkan</span>
+                                      </button>
+                                    </div>
+                                  </div>
 
-                            {row.valid ? (
-                              <span className="text-emerald-600 font-semibold whitespace-nowrap">
-                                Siap Simpan
-                              </span>
-                            ) : (
-                              <span className="text-rose-600 font-semibold whitespace-nowrap">
-                                {row.alasanInvalid}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                    <div>
+                                      <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                        {draftKat === 'BUMIL'
+                                          ? 'Nama Ibu Hamil *'
+                                          : draftKat === 'BUSUI'
+                                            ? 'Nama Ibu *'
+                                            : draftKat === 'BALITA'
+                                              ? 'Nama Balita *'
+                                              : 'Nama Lengkap *'}
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={stagedDraft.nama ?? ''}
+                                        onChange={(e) =>
+                                          setStagedDraft((p) => ({ ...p, nama: e.target.value }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                        NIK / NISN
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={stagedDraft.nikNisn ?? ''}
+                                        onChange={(e) =>
+                                          setStagedDraft((p) => ({ ...p, nikNisn: e.target.value }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white font-tabular"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                        Kelompok Sasaran
+                                      </label>
+                                      <select
+                                        value={draftKat}
+                                        onChange={(e) =>
+                                          setStagedDraft((p) => ({
+                                            ...p,
+                                            kategori: e.target.value as KategoriSasaran,
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                      >
+                                        {KATEGORI_SASARAN_LIST.map((k) => (
+                                          <option key={k.kode} value={k.kode}>
+                                            {k.label} (Porsi {k.porsi})
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    {draftKat === 'BUMIL' ? (
+                                      <>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Usia Ibu Hamil
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.usia ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({ ...p, usia: e.target.value }))
+                                            }
+                                            placeholder="Contoh: 26"
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white font-tabular"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Hari Pertama Haid Terakhir (HPHT)
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.hpht ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({ ...p, hpht: e.target.value }))
+                                            }
+                                            placeholder="Contoh: 15 Maret 2026"
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                      </>
+                                    ) : draftKat === 'BUSUI' ? (
+                                      <>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Nama Anak
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.namaWali ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                namaWali: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Tanggal Lahir Anak
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.tanggalLahir ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                tanggalLahir: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                      </>
+                                    ) : draftKat === 'BALITA' ? (
+                                      <>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Tanggal Lahir Balita
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.tanggalLahir ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                tanggalLahir: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Nama Ibu
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.namaWali ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                namaWali: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Tanggal Lahir (Opsional)
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.tanggalLahir ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                tanggalLahir: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                            Alamat
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={stagedDraft.alamat ?? ''}
+                                            onChange={(e) =>
+                                              setStagedDraft((p) => ({
+                                                ...p,
+                                                alamat: e.target.value,
+                                              }))
+                                            }
+                                            className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                          />
+                                        </div>
+                                      </>
+                                    )}
+
+                                    <div>
+                                      <label className="block text-[10.5px] font-medium text-slate-600 mb-0.5">
+                                        Sekolah / Posyandu
+                                      </label>
+                                      <input
+                                        type="text"
+                                        list="staged-instansi-list"
+                                        value={stagedDraft.namaInstansi ?? ''}
+                                        onChange={(e) =>
+                                          setStagedDraft((p) => ({
+                                            ...p,
+                                            namaInstansi: e.target.value,
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="text-[11px] text-slate-500 font-tabular">
+                                      Baris {row.rowIndex} · {row.namaInstansi}
+                                    </div>
+                                    <div className="font-semibold text-[#0F172A] truncate">
+                                      {isBumil
+                                        ? 'Ibu Hamil: '
+                                        : isBusui
+                                          ? 'Ibu: '
+                                          : isBalita
+                                            ? 'Balita: '
+                                            : ''}
+                                      {row.nama || (
+                                        <span className="text-rose-600 italic">(kosong)</span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-600 font-tabular flex flex-wrap gap-x-3 gap-y-0.5">
+                                      <span>NIK: {row.nikNisn || '-'}</span>
+                                      {isBumil && (
+                                        <>
+                                          <span>Usia: {row.usia || '-'}</span>
+                                          <span>HPHT: {row.hpht || '-'}</span>
+                                        </>
+                                      )}
+                                      {isBusui && (
+                                        <>
+                                          <span>Nama Anak: {row.namaWali || '-'}</span>
+                                          <span>Tgl Lahir Anak: {row.tanggalLahir || '-'}</span>
+                                        </>
+                                      )}
+                                      {isBalita && (
+                                        <>
+                                          <span>Tgl Lahir Balita: {row.tanggalLahir || '-'}</span>
+                                          <span>Nama Ibu: {row.namaWali || '-'}</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <select
+                                      value={row.kategori}
+                                      onChange={(e) => {
+                                        const nextKat = e.target.value as KategoriSasaran;
+                                        setStagedRows((prev) =>
+                                          prev.map((item) =>
+                                            item.uid === row.uid
+                                              ? {
+                                                  ...item,
+                                                  edit: { ...item.edit, kategori: nextKat },
+                                                }
+                                              : item
+                                          )
+                                        );
+                                      }}
+                                      className="px-2 py-1 text-xs border border-blue-100 rounded-lg bg-white"
+                                    >
+                                      {KATEGORI_SASARAN_LIST.map((k) => (
+                                        <option key={k.kode} value={k.kode}>
+                                          {k.label}
+                                        </option>
+                                      ))}
+                                    </select>
+
+                                    <span
+                                      className={`text-xs font-semibold whitespace-nowrap ${
+                                        row.jenisPorsi === 'Besar'
+                                          ? 'text-[#1D4ED8]'
+                                          : 'text-emerald-600'
+                                      }`}
+                                    >
+                                      Porsi {row.jenisPorsi}
+                                    </span>
+
+                                    {row.valid ? (
+                                      <span className="text-emerald-600 font-semibold whitespace-nowrap">
+                                        Siap Simpan
+                                      </span>
+                                    ) : (
+                                      <span className="text-rose-600 font-semibold whitespace-nowrap">
+                                        {row.alasanInvalid}
+                                      </span>
+                                    )}
+
+                                    <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditStaged(row)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-100 bg-[#F4F8FF] hover:bg-blue-100 text-[11px] font-semibold text-[#1D4ED8] transition-colors"
+                                        title="Edit baris ini"
+                                      >
+                                        <Edit2 className="w-3 h-3" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteStagedRow(row.uid)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-100 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 transition-colors"
+                                        title="Hapus baris ini"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>Hapus</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </motion.div>
+                          );
+                        })}
+                      </AnimatePresence>
                     </div>
                   </div>
                 </div>
@@ -879,88 +1413,137 @@ export const UploadBnbaPage: React.FC = () => {
             {pagedIndividu.map((ind, idx) => {
               const meta = getKategoriMeta(ind.kategori);
               const nomorUrut = (safePage - 1) * PAGE_SIZE + idx + 1;
-              const infoExtra = [
-                ind.usia ? `Usia ${ind.usia}` : '',
-                ind.hpht ? `HPHT: ${ind.hpht}` : '',
-                ind.tanggalLahir ? `Lahir: ${ind.tanggalLahir}` : '',
-                ind.namaWali ? `Wali/Anak: ${ind.namaWali}` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ');
+              const isBumil = ind.kategori === 'BUMIL';
+              const isBusui = ind.kategori === 'BUSUI';
+              const isBalita = ind.kategori === 'BALITA';
+              const isPosyandu3B = isBumil || isBusui || isBalita;
+
+              const infoExtra = !isPosyandu3B
+                ? [
+                    ind.usia ? `Usia ${ind.usia}` : '',
+                    ind.hpht ? `HPHT: ${ind.hpht}` : '',
+                    ind.tanggalLahir ? `Lahir: ${ind.tanggalLahir}` : '',
+                    ind.namaWali ? `Wali/Anak: ${ind.namaWali}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : '';
 
               const isSelected = selectedSet.has(ind.id);
               return (
-                <div
-                  key={ind.id}
-                  className={`sipkj-card p-4 flex flex-col justify-between gap-3 transition-colors ${
-                    isSelected ? 'border-blue-400 bg-blue-50/40' : 'hover:border-blue-200'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelectOne(ind.id)}
-                        aria-label={`Pilih ${ind.nama}`}
-                        className="mt-1 accent-[#1D4ED8] cursor-pointer shrink-0"
-                      />
-                      <div className="min-w-0 space-y-1 flex-1">
-                        <div className="text-[11px] text-slate-500">
-                          <span
-                            className={
-                              ind.jenisPorsi === 'Besar'
-                                ? 'text-[#1D4ED8] font-semibold'
-                                : 'text-emerald-700 font-semibold'
-                            }
-                          >
-                            Porsi {ind.jenisPorsi}
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{meta.label}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{meta.jenisInstansi}</span>
+                <ScrollReveal key={ind.id} delay={Math.min(idx * 0.015, 0.14)} yOffset={12}>
+                  <div
+                    className={`sipkj-card p-4 h-full flex flex-col justify-between gap-3 transition-colors ${
+                      isSelected ? 'border-blue-400 bg-blue-50/40' : 'hover:border-blue-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(ind.id)}
+                          aria-label={`Pilih ${ind.nama}`}
+                          className="mt-1 accent-[#1D4ED8] cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0 space-y-1 flex-1">
+                          <div className="text-[11px] text-slate-500">
+                            <span
+                              className={
+                                ind.jenisPorsi === 'Besar'
+                                  ? 'text-[#1D4ED8] font-semibold'
+                                  : 'text-emerald-700 font-semibold'
+                              }
+                            >
+                              Porsi {ind.jenisPorsi}
+                            </span>
+                            <span aria-hidden="true"> · </span>
+                            <span>{meta.label}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span>{meta.jenisInstansi}</span>
+                          </div>
+                          <h3 className="font-display text-sm font-bold text-[#0F172A] truncate">
+                            {nomorUrut}. {ind.nama}
+                          </h3>
+                          <div className="text-xs text-slate-600 font-tabular">
+                            NIK: <span className="text-slate-800">{ind.nikNisn || '-'}</span>
+                          </div>
                         </div>
-                        <h3 className="font-display text-sm font-bold text-[#0F172A] truncate">
-                          {nomorUrut}. {ind.nama}
-                        </h3>
-                        <div className="text-xs text-slate-600 font-tabular">
-                          NIK/NIJ/NISN: <span className="text-slate-800">{ind.nikNisn || '-'}</span>
-                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(ind)}
+                          className="p-1.5 text-slate-400 hover:text-[#1D4ED8] hover:bg-[#EAF1FF] rounded-lg"
+                          title="Edit"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteIndividu(ind.id);
+                            setSelectedIds((prev) => prev.filter((x) => x !== ind.id));
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          title="Hapus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(ind)}
-                        className="p-1.5 text-slate-400 hover:text-[#1D4ED8] hover:bg-[#EAF1FF] rounded-lg"
-                        title="Edit"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          deleteIndividu(ind.id);
-                          setSelectedIds((prev) => prev.filter((x) => x !== ind.id));
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                        title="Hapus"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+                      {isBumil ? (
+                        <div className="grid grid-cols-2 gap-2 text-[11px] font-tabular">
+                          <div>
+                            <span className="text-slate-400 block">Usia Ibu Hamil</span>
+                            <span className="font-semibold text-slate-800">{ind.usia || '-'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">HPHT</span>
+                            <span className="font-semibold text-slate-800">{ind.hpht || '-'}</span>
+                          </div>
+                        </div>
+                      ) : isBusui ? (
+                        <div className="grid grid-cols-2 gap-2 text-[11px] font-tabular">
+                          <div className="min-w-0">
+                            <span className="text-slate-400 block">Nama Anak</span>
+                            <span className="font-semibold text-slate-800 truncate block">{ind.namaWali || '-'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Tgl Lahir Anak</span>
+                            <span className="font-semibold text-slate-800">{ind.tanggalLahir || '-'}</span>
+                          </div>
+                        </div>
+                      ) : isBalita ? (
+                        <div className="grid grid-cols-2 gap-2 text-[11px] font-tabular">
+                          <div>
+                            <span className="text-slate-400 block">Tgl Lahir Balita</span>
+                            <span className="font-semibold text-slate-800">{ind.tanggalLahir || '-'}</span>
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-slate-400 block">Nama Ibu</span>
+                            <span className="font-semibold text-slate-800 truncate block">{ind.namaWali || '-'}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {infoExtra && <div className="text-[11px] text-slate-600">{infoExtra}</div>}
+                          <div className="text-[11px] text-slate-500 truncate">
+                            Alamat: {ind.alamat || '-'}
+                          </div>
+                        </>
+                      )}
+                      {ind.namaInstansi && ind.namaInstansi !== 'Umum / Belum Terpetakan' && (
+                        <div className="text-[11px] font-medium text-slate-500 truncate pt-0.5">
+                          {ind.namaInstansi}
+                        </div>
+                      )}
                     </div>
                   </div>
-
-                  <div className="pt-2.5 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-                    <div className="font-medium text-slate-800 truncate">{ind.namaInstansi}</div>
-                    {infoExtra && <div className="text-[11px] text-slate-600">{infoExtra}</div>}
-                    <div className="text-[11px] text-slate-500 truncate">
-                      Alamat: {ind.alamat || '-'}
-                    </div>
-                  </div>
-                </div>
+                </ScrollReveal>
               );
             })}
           </div>
@@ -968,12 +1551,22 @@ export const UploadBnbaPage: React.FC = () => {
       </div>
 
       {/* Modal Tambah / Edit PM Manual */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F296B]/45 backdrop-blur-xs">
-          <form
-            onSubmit={handleSaveManual}
-            className="bg-white border border-blue-100 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+      <AnimatePresence>
+        {modalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F296B]/45 backdrop-blur-xs"
           >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+              onSubmit={handleSaveManual}
+              className="bg-white border border-blue-100 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl will-change-transform"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-display text-base font-bold text-[#0F172A]">
                 {editing ? 'Edit Data Penerima Manfaat' : 'Tambah Data PM (BNBA)'}
@@ -1130,9 +1723,10 @@ export const UploadBnbaPage: React.FC = () => {
                 Simpan Data PM
               </button>
             </div>
-          </form>
-        </div>
-      )}
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

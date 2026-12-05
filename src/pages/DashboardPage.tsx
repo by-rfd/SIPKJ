@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useMemo, useRef, useState } from 'react';
+import { motion, useScroll, useSpring, useTransform } from 'motion/react';
 import {
   Area,
   AreaChart,
@@ -42,6 +42,7 @@ import {
   formatTanggalSingkatID,
   todayISO,
 } from '../utils/formatters';
+import { AnimatedNumber, ParallaxContainer, ScrollReveal } from '../components/ScrollEffects';
 
 interface DashboardPageProps {
   onNavigate: (menu: AdminMenuKey) => void;
@@ -136,6 +137,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [trendMode, setTrendMode] = useState<'harian' | 'bulanan'>('harian');
   const [showBesar, setShowBesar] = useState(true);
   const [showKecil, setShowKecil] = useState(true);
+
+  const mobileHeroRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: mobileHeroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroArtY = useSpring(useTransform(heroScroll, [0, 1], [0, 28]), {
+    stiffness: 180,
+    damping: 26,
+  });
+  const heroArtScale = useSpring(useTransform(heroScroll, [0, 1], [1, 0.9]), {
+    stiffness: 180,
+    damping: 26,
+  });
+  const heroTextY = useSpring(useTransform(heroScroll, [0, 1], [0, 14]), {
+    stiffness: 200,
+    damping: 28,
+  });
+  const heroGlowScale = useTransform(heroScroll, [0, 1], [1, 1.35]);
+  const heroGlowY = useTransform(heroScroll, [0, 1], [0, -24]);
 
   const today = todayISO();
   const currentMonth = currentMonthISO();
@@ -270,7 +291,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     {
       title: 'Total Penerima Manfaat',
       mobileTitle: 'Penerima Manfaat',
-      value: formatAngka(summary.totalPenerima),
+      renderValue: () => <AnimatedNumber value={summary.totalPenerima} formatter={formatAngka} />,
       sub: `Besar ${formatAngka(summary.totalBesar)} · Kecil ${formatAngka(summary.totalKecil)}`,
       bg: 'bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#3B82F6]',
       shadow: 'shadow-[0_12px_28px_rgba(29,78,216,0.28)]',
@@ -281,7 +302,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     {
       title: 'Sekolah vs Posyandu',
       mobileTitle: 'Sekolah & Posyandu',
-      value: `${formatAngka(summary.totalSekolah)} / ${formatAngka(summary.totalPosyandu)}`,
+      renderValue: () => (
+        <>
+          <AnimatedNumber value={summary.totalSekolah} formatter={formatAngka} /> /{' '}
+          <AnimatedNumber value={summary.totalPosyandu} formatter={formatAngka} />
+        </>
+      ),
       sub: `${summary.sekolahUnitCount} Sekolah · ${summary.posyanduUnitCount} Posyandu`,
       bg: 'bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8]',
       shadow: 'shadow-[0_12px_28px_rgba(2,132,199,0.26)]',
@@ -292,7 +318,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     {
       title: 'Surat Jalan & Driver',
       mobileTitle: 'Surat Jalan',
-      value: `${formatAngka(summary.suratJalanHariIni)} Surat`,
+      renderValue: () => (
+        <>
+          <AnimatedNumber value={summary.suratJalanHariIni} formatter={formatAngka} /> Surat
+        </>
+      ),
       sub: `${summary.driverAktif} driver aktif bertugas`,
       bg: 'bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399]',
       shadow: 'shadow-[0_12px_28px_rgba(5,150,105,0.26)]',
@@ -303,7 +333,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     {
       title: 'Logistik & Limbah',
       mobileTitle: 'Logistik & Limbah',
-      value: `${formatAngka(summary.penerimaanBulanIni)} Masuk`,
+      renderValue: () => (
+        <>
+          <AnimatedNumber value={summary.penerimaanBulanIni} formatter={formatAngka} /> Masuk
+        </>
+      ),
       sub: `Limbah bulan ini ${formatDesimal(summary.limbahBulanIniKg, 1)} kg`,
       bg: 'bg-gradient-to-br from-[#0D9488] via-[#14B8A6] to-[#2DD4BF]',
       shadow: 'shadow-[0_12px_28px_rgba(13,148,136,0.25)]',
@@ -399,14 +433,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           MOBILE DASHBOARD (< lg) — Original SIPKJ Ocean-Blue Mobile View
          ================================================================= */}
       <div className="lg:hidden space-y-2.5 min-w-0">
-        {/* Compact Ocean-Blue Hero Banner with Isometric SPPG SVG */}
-        <section className="relative overflow-hidden rounded-[18px] bg-gradient-to-br from-[#0F296B] via-[#1D4ED8] to-[#0284C7] text-white px-3.5 py-3 shadow-[0_10px_24px_rgba(29,78,216,0.24)]">
+        {/* Compact Ocean-Blue Hero Banner with Isometric SPPG SVG & Scroll Parallax */}
+        <motion.section
+          ref={mobileHeroRef}
+          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+          className="relative overflow-hidden rounded-[18px] bg-gradient-to-br from-[#0F296B] via-[#1D4ED8] to-[#0284C7] text-white px-3.5 py-3 shadow-[0_10px_24px_rgba(29,78,216,0.24)]"
+        >
+          <motion.div
+            aria-hidden="true"
+            style={{ scale: heroGlowScale, y: heroGlowY }}
+            className="pointer-events-none absolute -top-12 -right-10 w-36 h-36 rounded-full bg-sky-300/25 blur-2xl will-change-transform animate-sipkj-float"
+          />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-12 -right-10 w-32 h-32 rounded-full bg-sky-300/20 blur-2xl"
+            className="pointer-events-none absolute -bottom-12 -left-10 w-32 h-32 rounded-full bg-cyan-300/15 blur-2xl animate-sipkj-float"
           />
           <div className="relative z-10 flex items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1">
+            <motion.div style={{ y: heroTextY }} className="min-w-0 flex-1 will-change-transform">
               <div className="text-[10.5px] font-medium text-sky-100/90 leading-none">
                 {getSapaanWaktu()}
               </div>
@@ -418,37 +463,51 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </p>
 
               <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => onNavigate('pop')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white text-[#1D4ED8] text-[11px] font-bold shadow-xs active:scale-95 transition-transform whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-white text-[#1D4ED8] text-[11px] font-bold shadow-xs whitespace-nowrap"
                 >
                   Isi POP Hari Ini
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => onNavigate('driver')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold backdrop-blur-xs active:scale-95 transition-transform whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold backdrop-blur-xs whitespace-nowrap"
                 >
                   Surat Jalan
-                </button>
+                </motion.button>
               </div>
-            </div>
+            </motion.div>
 
-            <IsometricSppgSvg />
+            <motion.div style={{ y: heroArtY, scale: heroArtScale }} className="will-change-transform">
+              <IsometricSppgSvg />
+            </motion.div>
           </div>
-        </section>
+        </motion.section>
 
         {/* Seamless Compact 2x2 KPI Summary Cards */}
         <section className="grid grid-cols-2 gap-2">
-          {kpiCards.map((card) => {
+          {kpiCards.map((card, idx) => {
             const Icon = card.icon;
             return (
-              <button
+              <motion.button
                 key={card.title}
                 type="button"
                 onClick={card.onClick}
-                className="bg-white border border-blue-100/80 shadow-[0_3px_12px_rgba(15,41,107,0.04)] rounded-2xl px-2.5 py-2 flex items-center gap-2 text-left hover:bg-blue-50/40 active:scale-[0.98] transition-all min-w-0"
+                initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 340,
+                  damping: 26,
+                  delay: 0.04 + idx * 0.035,
+                }}
+                whileHover={{ y: -2, scale: 1.015 }}
+                whileTap={{ scale: 0.96 }}
+                className="bg-white border border-blue-100/80 shadow-[0_3px_12px_rgba(15,41,107,0.04)] rounded-2xl px-2.5 py-2 flex items-center gap-2 text-left hover:bg-blue-50/40 min-w-0 will-change-transform"
               >
                 <div
                   className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${card.mobileTint}`}
@@ -460,19 +519,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     {card.mobileTitle}
                   </div>
                   <div className="font-display text-[14.5px] font-bold tracking-tight text-[#0F172A] font-tabular leading-tight truncate mt-0.5">
-                    {card.value}
+                    {card.renderValue()}
                   </div>
                   <div className="text-[9.5px] text-slate-400 font-tabular truncate leading-tight">
                     {card.sub}
                   </div>
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </section>
 
         {/* Menu SIPKJ (Above Komposisi, Visible Immediately Without Scrolling) */}
-        <section className="sipkj-card p-3">
+        <motion.section
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 300, damping: 26, delay: 0.14 }}
+          className="sipkj-card p-3"
+        >
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-display text-[13px] font-bold text-[#0F172A]">Menu SIPKJ</h3>
             <button
@@ -484,14 +548,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
-            {mobileMenuShortcuts.map((item) => {
+            {mobileMenuShortcuts.map((item, idx) => {
               const Icon = item.icon;
               return (
-                <button
+                <motion.button
                   key={item.label}
                   type="button"
                   onClick={item.onClick}
-                  className="min-h-[56px] p-1.5 rounded-xl bg-[#F4F8FF] hover:bg-blue-50 border border-blue-100/70 flex flex-col items-center justify-center gap-1 text-center active:scale-95 transition-transform"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 380,
+                    damping: 25,
+                    delay: 0.12 + Math.min(idx * 0.018, 0.18),
+                  }}
+                  whileHover={{ y: -2, scale: 1.03 }}
+                  whileTap={{ scale: 0.92 }}
+                  className="min-h-[56px] p-1.5 rounded-xl bg-[#F4F8FF] hover:bg-blue-50 border border-blue-100/70 flex flex-col items-center justify-center gap-1 text-center will-change-transform"
                 >
                   <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${item.tint}`}>
                     <Icon className="w-3.5 h-3.5" />
@@ -499,11 +573,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <span className="text-[9.5px] font-semibold text-[#0F172A] leading-tight line-clamp-1">
                     {item.label}
                   </span>
-                </button>
+                </motion.button>
               );
             })}
           </div>
-        </section>
+        </motion.section>
 
         {/* Komposisi Porsi Rings */}
         <section className="sipkj-card p-3.5">
@@ -533,6 +607,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </section>
 
         {/* Statistik Distribusi POP (Mobile) */}
+        <ScrollReveal yOffset={16}>
         <section className="sipkj-card p-4">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
@@ -613,8 +688,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </ResponsiveContainer>
           </div>
         </section>
+        </ScrollReveal>
 
         {/* Aktivitas Terbaru & Shortcut Relawan */}
+        <ScrollReveal yOffset={18} delay={0.04}>
         <section className="sipkj-card p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-display text-sm font-bold text-[#0F172A]">Aktivitas Terbaru</h3>
@@ -684,6 +761,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           </div>
         </section>
+        </ScrollReveal>
       </div>
 
       {/* =================================================================
@@ -699,20 +777,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 key={card.title}
                 type="button"
                 onClick={card.onClick}
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: index * 0.06 }}
-                whileHover={{ y: -4, scale: 1.01, transition: { duration: 0.18 } }}
-                whileTap={{ scale: 0.985 }}
-                className={`${card.bg} ${card.shadow} text-white rounded-[22px] p-5 flex items-center gap-4 text-left transition-shadow cursor-pointer`}
+                initial={{ opacity: 0, y: 20, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 320,
+                  damping: 25,
+                  delay: index * 0.055,
+                }}
+                whileHover={{ y: -6, scale: 1.02, transition: { type: 'spring', stiffness: 400, damping: 22 } }}
+                whileTap={{ scale: 0.975 }}
+                className={`group relative overflow-hidden ${card.bg} ${card.shadow} text-white rounded-[22px] p-5 flex items-center gap-4 text-left cursor-pointer will-change-transform`}
               >
-                <div className="w-13 h-13 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full bg-white/15 blur-xl group-hover:scale-150 transition-transform duration-500"
+                />
+                <div className="relative z-10 w-13 h-13 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0 group-hover:scale-108 transition-transform duration-300">
                   <Icon className="w-6 h-6 text-white" />
                 </div>
-                <div className="min-w-0 flex-1">
+                <div className="relative z-10 min-w-0 flex-1">
                   <div className="text-xs font-medium text-white/85 truncate">{card.title}</div>
                   <div className="font-display text-2xl sm:text-[26px] font-bold tracking-tight mt-0.5 font-tabular leading-tight truncate">
-                    {card.value}
+                    {card.renderValue()}
                   </div>
                   <div className="text-[11px] text-white/90 mt-1 font-tabular truncate">
                     {card.sub}
@@ -727,14 +814,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Left Card */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.18 }}
-            className="xl:col-span-4 sipkj-card p-6 flex flex-col justify-between gap-5"
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 26, delay: 0.14 }}
+            className="xl:col-span-4 sipkj-card p-6 flex flex-col justify-between gap-5 will-change-transform"
           >
             <div className="text-center space-y-3">
               <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
-                <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+                <motion.div
+                  aria-hidden="true"
+                  animate={{ scale: [1, 1.12, 1], opacity: [0.35, 0.75, 0.35] }}
+                  transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+                  className="absolute inset-0 rounded-full bg-blue-400/20 blur-md will-change-transform"
+                />
+                <svg className="relative w-20 h-20 -rotate-90" viewBox="0 0 80 80">
                   <circle cx="40" cy="40" r="35" fill="none" stroke="#EAF1FF" strokeWidth="5" />
                   <motion.circle
                     cx="40"
@@ -955,139 +1048,141 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </motion.div>
         </section>
 
-        {/* Bottom Row */}
-        <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.28 }}
-            className="xl:col-span-7 sipkj-card p-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="font-display text-base font-bold text-[#0F172A]">
-                  Perbandingan Porsi Besar vs Kecil per Jenjang
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  TK, SD 1–3 & Balita = Porsi Kecil · SD 4–6 ke atas, Guru, Bumil & Busui = Porsi Besar
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('penerima')}
-                className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <span>Kelola PM</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="h-[280px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartKategoriData} margin={{ top: 10, right: 12, left: 0, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="kategori"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    interval={0}
-                    angle={-15}
-                    textAnchor="end"
-                    height={50}
-                  />
-                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: '14px',
-                      border: '1px solid #DBEAFE',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar dataKey="porsiBesar" name="Porsi Besar" fill="#1D4ED8" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="porsiKecil" name="Porsi Kecil" fill="#0EA5E9" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.32 }}
-            className="xl:col-span-5 sipkj-card p-6 flex flex-col justify-between gap-4"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#0F172A]">
-                    Data Limbah Bulanan (kg)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Akumulasi penimbangan 5 kategori limbah bulan ini
-                  </p>
+        {/* Bottom Row with Scroll Reveal & Gentle Parallax Layering */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="xl:col-span-7">
+            <ScrollReveal yOffset={24}>
+              <ParallaxContainer offset={16} scaleEffect>
+                <div className="sipkj-card p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-[#0F172A]">
+                        Perbandingan Porsi Besar vs Kecil per Jenjang
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        TK, SD 1–3 & Balita = Porsi Kecil · SD 4–6 ke atas, Guru, Bumil & Busui = Porsi Besar
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('penerima')}
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <span>Kelola PM</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="h-[280px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartKategoriData} margin={{ top: 10, right: 12, left: 0, bottom: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                        <XAxis
+                          dataKey="kategori"
+                          tick={{ fontSize: 11, fill: '#64748B' }}
+                          interval={0}
+                          angle={-15}
+                          textAnchor="end"
+                          height={50}
+                        />
+                        <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: '14px',
+                            border: '1px solid #DBEAFE',
+                            fontSize: '12px',
+                          }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: '12px' }} />
+                        <Bar dataKey="porsiBesar" name="Porsi Besar" fill="#1D4ED8" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="porsiKecil" name="Porsi Kecil" fill="#0EA5E9" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('limbah')}
-                  className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span>Detail</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="h-[210px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartLimbahData} margin={{ top: 8, right: 10, left: 0, bottom: 6 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="kategori" tick={{ fontSize: 10.5, fill: '#64748B' }} />
-                    <YAxis tick={{ fontSize: 10.5, fill: '#64748B' }} unit=" kg" />
-                    <Tooltip
-                      formatter={(value) => [`${formatDesimal(Number(value) || 0, 1)} kg`, 'Total Berat']}
-                      contentStyle={{
-                        borderRadius: '14px',
-                        border: '1px solid #DBEAFE',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="beratKg" name="Berat (kg)" fill="#10B981" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+              </ParallaxContainer>
+            </ScrollReveal>
+          </div>
 
-            {/* Aksi Cepat */}
-            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigate('pop')}
-                className="px-3.5 py-2 rounded-xl btn-blue-gradient text-xs font-semibold whitespace-nowrap"
-              >
-                Isi POP Hari Ini
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('driver')}
-                className="px-3.5 py-2 rounded-xl border border-blue-100 bg-[#F4F8FF] hover:bg-blue-50 text-xs font-semibold text-[#0F172A] transition-colors whitespace-nowrap"
-              >
-                Surat Jalan & Driver
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenVolunteer('#/relawan/penerimaan-barang')}
-                className="px-3 py-2 rounded-xl border border-blue-100 bg-white hover:bg-blue-50 text-xs font-medium text-[#1D4ED8] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Relawan Barang</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenVolunteer('#/relawan/limbah')}
-                className="px-3 py-2 rounded-xl border border-emerald-100 bg-white hover:bg-emerald-50 text-xs font-medium text-[#059669] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Relawan Limbah</span>
-              </button>
-            </div>
-          </motion.div>
+          <div className="xl:col-span-5">
+            <ScrollReveal yOffset={28} delay={0.06}>
+              <ParallaxContainer offset={-16} scaleEffect>
+                <div className="sipkj-card p-6 flex flex-col justify-between gap-4">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-4">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-[#0F172A]">
+                          Data Limbah Bulanan (kg)
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Akumulasi penimbangan 5 kategori limbah bulan ini
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('limbah')}
+                        className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <span>Detail</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="h-[210px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartLimbahData} margin={{ top: 8, right: 10, left: 0, bottom: 6 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                          <XAxis dataKey="kategori" tick={{ fontSize: 10.5, fill: '#64748B' }} />
+                          <YAxis tick={{ fontSize: 10.5, fill: '#64748B' }} unit=" kg" />
+                          <Tooltip
+                            formatter={(value) => [`${formatDesimal(Number(value) || 0, 1)} kg`, 'Total Berat']}
+                            contentStyle={{
+                              borderRadius: '14px',
+                              border: '1px solid #DBEAFE',
+                              fontSize: '12px',
+                            }}
+                          />
+                          <Bar dataKey="beratKg" name="Berat (kg)" fill="#10B981" radius={[6, 6, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Aksi Cepat */}
+                  <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('pop')}
+                      className="px-3.5 py-2 rounded-xl btn-blue-gradient text-xs font-semibold whitespace-nowrap"
+                    >
+                      Isi POP Hari Ini
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('driver')}
+                      className="px-3.5 py-2 rounded-xl border border-blue-100 bg-[#F4F8FF] hover:bg-blue-50 text-xs font-semibold text-[#0F172A] transition-colors whitespace-nowrap"
+                    >
+                      Surat Jalan & Driver
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenVolunteer('#/relawan/penerimaan-barang')}
+                      className="px-3 py-2 rounded-xl border border-blue-100 bg-white hover:bg-blue-50 text-xs font-medium text-[#1D4ED8] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Relawan Barang</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenVolunteer('#/relawan/limbah')}
+                      className="px-3 py-2 rounded-xl border border-emerald-100 bg-white hover:bg-emerald-50 text-xs font-medium text-[#059669] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Relawan Limbah</span>
+                    </button>
+                  </div>
+                </div>
+              </ParallaxContainer>
+            </ScrollReveal>
+          </div>
         </section>
       </div>
     </>

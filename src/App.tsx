@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { AdminLayout } from './components/AdminLayout';
 import { DashboardPage } from './pages/DashboardPage';
 import { DriverSuratJalanPage } from './pages/DriverSuratJalanPage';
@@ -100,8 +101,10 @@ function SipkjRouter() {
 
 export default function App() {
   return (
-    <SipkjProvider>
-      <SipkjRouter />
-    </SipkjProvider>
+    <MotionConfig reducedMotion="user">
+      <SipkjProvider>
+        <SipkjRouter />
+      </SipkjProvider>
+    </MotionConfig>
   );
 }
