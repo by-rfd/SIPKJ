@@ -367,7 +367,7 @@ export function exportBnbaByInstansiExcel(
 
 export function exportPopExcel(
   records: PopRecord[],
-  tanggalFilter: string,
+  tanggalFilter = '',
   drivers: Driver[] = []
 ) {
   const wb = XLSX.utils.book_new();
@@ -379,7 +379,7 @@ export function exportPopExcel(
 
   const rows: (string | number)[][] = [
     ['DATA UNTUK PENGISIAN POP', '', '', '', '', ''],
-    [tanggalFilter ? `Tanggal: ${formatTanggalID(tanggalFilter)}` : 'Semua Tanggal Tercatat', '', '', '', '', ''],
+    [tanggalFilter ? `Tanggal: ${formatTanggalID(tanggalFilter)}` : 'Data Porsi Sekolah & Posyandu', '', '', '', '', ''],
     [],
     ['NO', 'NAMA SEKOLAH', 'PB', 'PK', 'TOTAL', 'DRIVER'],
   ];
@@ -701,6 +701,8 @@ export function mapRowsToBnba(
     instansi: string;
     kategori: string;
     tanggalLahir?: string;
+    usia?: string;
+    hpht?: string;
     usiaHpht?: string;
     namaWali?: string;
   },
@@ -718,19 +720,21 @@ export function mapRowsToBnba(
     const jenisPorsi = getPorsiByKategori(kategori);
 
     const tanggalLahir = (mapping.tanggalLahir ? row[mapping.tanggalLahir] : '')?.trim() || '';
+    const explicitUsia = (mapping.usia ? row[mapping.usia] : '')?.trim() || '';
+    const explicitHpht = (mapping.hpht ? row[mapping.hpht] : '')?.trim() || '';
     const rawUsiaHpht = (mapping.usiaHpht ? row[mapping.usiaHpht] : '')?.trim() || '';
     const namaWali = (mapping.namaWali ? row[mapping.namaWali] : '')?.trim() || '';
 
-    let usia = '';
-    let hpht = '';
-    if (rawUsiaHpht) {
+    let usia = explicitUsia;
+    let hpht = explicitHpht;
+    if (rawUsiaHpht && (!usia || !hpht)) {
       if (rawUsiaHpht.includes('/')) {
         const parts = rawUsiaHpht.split('/');
-        usia = parts[0]?.trim() || '';
-        hpht = parts.slice(1).join('/').trim();
-      } else if (/^\d{1,2}$/.test(rawUsiaHpht)) {
-        usia = rawUsiaHpht;
-      } else {
+        if (!usia) usia = parts[0]?.trim() || '';
+        if (!hpht) hpht = parts.slice(1).join('/').trim();
+      } else if (/^\d{1,2}(\s*(th|thn|tahun))?$/i.test(rawUsiaHpht)) {
+        if (!usia) usia = rawUsiaHpht;
+      } else if (!hpht) {
         hpht = rawUsiaHpht;
       }
     }
@@ -807,6 +811,17 @@ export function downloadTemplateMenuExcel() {
       'Protein Nabati': 'Tempe Bacem',
       Sayur: 'Tumis Buncis & Wortel',
       Buah: 'Pisang Ambon',
+      'Energi Kecil (kkal)': 485,
+      'Karbohidrat Kecil (g)': 64,
+      'Protein Kecil (g)': 21,
+      'Lemak Kecil (g)': 15,
+      'Serat Kecil (g)': 6,
+      'Energi Besar (kkal)': 710,
+      'Karbohidrat Besar (g)': 92,
+      'Protein Besar (g)': 31,
+      'Lemak Besar (g)': 22,
+      'Serat Besar (g)': 8.5,
+      'Bahan-bahan': 'Beras premium, daging ayam, lengkuas, bawang putih, tempe, buncis, wortel, pisang ambon',
       Catatan: 'Porsi kecil tanpa sambal, sayur dipotong halus.',
     },
     {
@@ -817,19 +832,41 @@ export function downloadTemplateMenuExcel() {
       'Protein Nabati': 'Tahu Sumedang Goreng',
       Sayur: 'Capcay Sayur (Wortel, Kol, Pakcoy)',
       Buah: 'Jeruk Medan',
+      'Energi Kecil (kkal)': 470,
+      'Karbohidrat Kecil (g)': 62,
+      'Protein Kecil (g)': 19.5,
+      'Lemak Kecil (g)': 14,
+      'Serat Kecil (g)': 5.5,
+      'Energi Besar (kkal)': 690,
+      'Karbohidrat Besar (g)': 89,
+      'Protein Besar (g)': 28.5,
+      'Lemak Besar (g)': 20.5,
+      'Serat Besar (g)': 8,
+      'Bahan-bahan': 'Beras putih, telur ayam, tahu putih, wortel, kol, pakcoy, bawang putih, jeruk medan',
       Catatan: 'Pastikan kuah tidak berlebih.',
     },
   ];
   const ws = XLSX.utils.json_to_sheet(sample);
   ws['!cols'] = [
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 22 },
-    { wch: 28 },
-    { wch: 22 },
-    { wch: 28 },
+    { wch: 12 },
     { wch: 18 },
-    { wch: 32 },
+    { wch: 20 },
+    { wch: 26 },
+    { wch: 20 },
+    { wch: 26 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 40 },
+    { wch: 30 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Jadwal Menu Harian');
   XLSX.writeFile(wb, 'Template-Jadwal-Menu-Harian-SPPG.xlsx');
@@ -845,18 +882,40 @@ export function exportJadwalMenuExcel(menus: JadwalMenuHarian[]) {
     'Protein Nabati': m.proteinNabati,
     Sayur: m.sayur,
     Buah: m.buah,
+    'Energi Kecil (kkal)': m.giziKecil?.energiKkal ?? 0,
+    'Karbohidrat Kecil (g)': m.giziKecil?.karbohidratGram ?? 0,
+    'Protein Kecil (g)': m.giziKecil?.proteinGram ?? 0,
+    'Lemak Kecil (g)': m.giziKecil?.lemakGram ?? 0,
+    'Serat Kecil (g)': m.giziKecil?.seratGram ?? 0,
+    'Energi Besar (kkal)': m.giziBesar?.energiKkal ?? 0,
+    'Karbohidrat Besar (g)': m.giziBesar?.karbohidratGram ?? 0,
+    'Protein Besar (g)': m.giziBesar?.proteinGram ?? 0,
+    'Lemak Besar (g)': m.giziBesar?.lemakGram ?? 0,
+    'Serat Besar (g)': m.giziBesar?.seratGram ?? 0,
+    'Bahan-bahan': m.bahanBahan || '',
     Catatan: m.catatan,
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 22 },
-    { wch: 26 },
-    { wch: 22 },
-    { wch: 26 },
+    { wch: 12 },
     { wch: 18 },
-    { wch: 34 },
+    { wch: 20 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 24 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 40 },
+    { wch: 30 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Jadwal Menu Harian');
   XLSX.writeFile(wb, `Jadwal-Menu-Harian-SPPG-${todayISO()}.xlsx`);
@@ -871,15 +930,33 @@ export async function parseJadwalMenuExcel(
 
   const colTgl = findCol([/tanggal/i, /tgl/i, /date/i]);
   const colSiklus = findCol([/siklus/i, /hari/i, /day/i]);
-  const colKarbo = findCol([/karbo/i, /nasi/i]);
+  const colKarbo = findCol([/^karbohidrat$/i, /karbo/i, /nasi/i]);
   const colHewani = findCol([/hewani/i, /lauk/i, /ayam/i, /daging/i]);
   const colNabati = findCol([/nabati/i, /tahu/i, /tempe/i]);
   const colSayur = findCol([/sayur/i]);
   const colBuah = findCol([/buah/i]);
+  const colBahan = findCol([/bahan/i]);
   const colCatatan = findCol([/catatan/i, /ket/i, /evaluasi/i]);
 
+  const toNum = (col: string, row: Record<string, string>) => {
+    if (!col) return 0;
+    const n = Number(String(row[col] || '').replace(',', '.').replace(/[^\d.-]/g, ''));
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+
+  const colEK = findCol([/energi.*kecil/i, /kkal.*kecil/i]);
+  const colKK = findCol([/karbo.*kecil/i]);
+  const colPK = findCol([/protein.*kecil/i]);
+  const colLK = findCol([/lemak.*kecil/i]);
+  const colSK = findCol([/serat.*kecil/i]);
+  const colEB = findCol([/energi.*besar/i, /kkal.*besar/i]);
+  const colKB = findCol([/karbo.*besar/i]);
+  const colPB = findCol([/protein.*besar/i]);
+  const colLB = findCol([/lemak.*besar/i]);
+  const colSB = findCol([/serat.*besar/i]);
+
   return rows
-    .map((row) => {
+    .map((row): Omit<JadwalMenuHarian, 'id'> | null => {
       const karbo = (colKarbo ? row[colKarbo] : '') || '';
       const hewani = (colHewani ? row[colHewani] : '') || '';
       if (!karbo && !hewani) return null;
@@ -891,6 +968,21 @@ export async function parseJadwalMenuExcel(
         proteinNabati: (colNabati ? row[colNabati] : '') || '-',
         sayur: (colSayur ? row[colSayur] : '') || '-',
         buah: (colBuah ? row[colBuah] : '') || '-',
+        giziKecil: {
+          energiKkal: toNum(colEK, row),
+          karbohidratGram: toNum(colKK, row),
+          proteinGram: toNum(colPK, row),
+          lemakGram: toNum(colLK, row),
+          seratGram: toNum(colSK, row),
+        },
+        giziBesar: {
+          energiKkal: toNum(colEB, row),
+          karbohidratGram: toNum(colKB, row),
+          proteinGram: toNum(colPB, row),
+          lemakGram: toNum(colLB, row),
+          seratGram: toNum(colSB, row),
+        },
+        bahanBahan: (colBahan ? row[colBahan] : '') || '',
         catatan: (colCatatan ? row[colCatatan] : '') || '',
       };
     })

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Download, FileSpreadsheet, FileText, Truck } from 'lucide-react';
 import { useSipkjStore } from '../store/useSipkjStore';
-import { BULAN_OPTIONS, currentMonthISO, todayISO } from '../utils/formatters';
+import { BULAN_OPTIONS, currentMonthISO } from '../utils/formatters';
 import {
   exportBnbaByInstansiExcel,
   exportBnbaExcel,
@@ -26,7 +26,6 @@ export const PusatLaporanPage: React.FC = () => {
   const curMonth = currentMonthISO();
   const [bulan, setBulan] = useState(curMonth.slice(5, 7));
   const [tahun, setTahun] = useState(curMonth.slice(0, 4));
-  const [tanggalPop, setTanggalPop] = useState(todayISO());
   const [selectedDriverId, setSelectedDriverId] = useState<string>('ALL');
   const [selectedBnbaInstansiId, setSelectedBnbaInstansiId] = useState<string>('ALL');
 
@@ -36,16 +35,13 @@ export const PusatLaporanPage: React.FC = () => {
   const selectedPeriod = `${tahun}-${bulan}`;
   const barangBulanIni = db.penerimaanBarang.filter((x) => x.tanggal.startsWith(selectedPeriod));
   const limbahBulanIni = db.dataLimbah.filter((x) => x.tanggal.startsWith(selectedPeriod));
-  const popFilter = tanggalPop
-    ? db.popRecords.filter((p) => p.tanggal === tanggalPop)
-    : db.popRecords;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       <div className="sipkj-card p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-base font-bold text-slate-900">
-            Pusat Laporan Terpadu SPPG Kramatjaya
+            Pusat Laporan Terpadu {db.profil.namaInstansi}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Semua dokumen PDF resmi berstandar A4 Portrait — pilih periode atau driver lalu unduh laporan
@@ -276,39 +272,27 @@ export const PusatLaporanPage: React.FC = () => {
         >
           <div>
             <div className="text-xs font-semibold text-[#1D4ED8]">
-              Harian Sekolah & Posyandu (A4 Portrait)
+              Sekolah & Posyandu (A4 Portrait)
             </div>
             <h3 className="font-display text-sm font-bold text-slate-900 mt-0.5">
               Laporan Pengisian POP (PB, PK & Driver)
             </h3>
-            <div className="mt-2 flex items-center gap-2">
-              <input
-                type="date"
-                value={tanggalPop}
-                onChange={(e) => setTanggalPop(e.target.value)}
-                className="px-2.5 py-1.5 text-xs border border-blue-100 rounded-xl bg-[#F4F8FF] font-tabular"
-              />
-              <button
-                type="button"
-                onClick={() => setTanggalPop('')}
-                className="text-xs font-medium text-[#1D4ED8] hover:underline"
-              >
-                Semua ({db.popRecords.length})
-              </button>
-            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              Mencakup {db.popRecords.length} data pengisian POP unit Sekolah dan Posyandu tanpa filter tanggal.
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => exportPopPDF(db.profil, popFilter, tanggalPop, db.drivers)}
+              onClick={() => exportPopPDF(db.profil, db.popRecords, '', db.drivers)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl btn-blue-gradient text-xs font-semibold"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Unduh PDF POP ({popFilter.length})</span>
+              <span>Unduh PDF POP ({db.popRecords.length})</span>
             </button>
             <button
               type="button"
-              onClick={() => exportPopExcel(popFilter, tanggalPop, db.drivers)}
+              onClick={() => exportPopExcel(db.popRecords, '', db.drivers)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-blue-100 bg-white hover:bg-[#F4F8FF] text-xs font-semibold text-slate-700 transition-colors"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-[#059669]" />
@@ -396,7 +380,9 @@ export const PusatLaporanPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => exportSuratJalanPDF(db.profil, sj, db.drivers, db.picList)}
+                  onClick={() =>
+                    exportSuratJalanPDF(db.profil, sj, db.drivers, db.picList, db.instansi)
+                  }
                   className="text-[#1D4ED8] hover:underline font-semibold"
                 >
                   Download PDF

@@ -1,12 +1,9 @@
-import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const TABLE_NAME = 'sipkj_workspaces';
-export const AUTH_RECORD_ID = '__sipkj_auth__';
 export const WORKSPACE_ID_REGEX = /^[a-zA-Z0-9_-]{3,64}$/;
 export const MAX_SERVERLESS_BODY_BYTES = 4_400_000; // ~4.4 MB safe guard under Vercel's 4.5 MB limit
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
 
 const ALLOWED_DB_ARRAY_KEYS = [
   'instansi',
@@ -20,23 +17,6 @@ const ALLOWED_DB_ARRAY_KEYS = [
   'suratResmi',
   'jadwalMenu',
 ] as const;
-
-// In-memory random fallback signing secret when no env vars are present
-const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32);
-
-interface StoredAuthRecord {
-  salt: string;
-  hash: string;
-  version?: number;
-  claimedAt?: string;
-}
-
-interface AuthTokenPayload {
-  sub: string;
-  iat: number;
-  exp: number;
-  v: number;
-}
 
 export interface SupabaseUrlCheck {
   url: string | null;
@@ -126,103 +106,6 @@ export function sanitizeDatabasePayload(raw: unknown): Record<string, unknown> |
   }
 
   return sanitized;
-}
-
-function getEnvAdminPasscode(): string | null {
-  const val = process.env.ADMIN_PASSCODE?.trim();
-  return val && val.length > 0 ? val : null;
-}
-
-function getSigningSecret(): Buffer {
-  const configuredSecret = process.env.AUTH_SECRET?.trim();
-  if (configuredSecret && configuredSecret.length >= 16) {
-    return crypto.createHash('sha256').update(configuredSecret).digest();
-  }
-  const { serviceKey } = getSupabaseUrlCheck();
-  if (serviceKey) {
-    // Deterministic server-only key derivation so stateless Bearer tokens stay valid across Vercel serverless cold starts
-    return crypto.createHmac('sha256', serviceKey).update('sipkj-session-hmac-v1').digest();
-  }
-  return EPHEMERAL_SIGNING_SECRET;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
-  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
-  return crypto.timingSafeEqual(digestA, digestB);
-}
-
-function hashPasscodeScrypt(passcode: string, saltHex?: string): { salt: string; hash: string } {
-  const salt = saltHex || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(passcode, salt, 64);
-  return { salt, hash: derived.toString('hex') };
-}
-
-function verifyPasscodeScrypt(passcode: string, record: StoredAuthRecord): boolean {
-  if (!record || typeof record.salt !== 'string' || typeof record.hash !== 'string') {
-    return false;
-  }
-  try {
-    const expectedBuf = Buffer.from(record.hash, 'hex');
-    if (expectedBuf.length !== 64) return false;
-    const actualBuf = crypto.scryptSync(passcode, record.salt, 64);
-    return crypto.timingSafeEqual(actualBuf, expectedBuf);
-  } catch {
-    return false;
-  }
-}
-
-export function issueSessionToken(): { token: string; expiresAt: string } {
-  const now = Date.now();
-  const exp = now + TOKEN_TTL_MS;
-  const payload: AuthTokenPayload = {
-    sub: 'sipkj-admin',
-    iat: now,
-    exp,
-    v: 1,
-  };
-  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const signature = crypto
-    .createHmac('sha256', getSigningSecret())
-    .update(encodedPayload)
-    .digest('base64url');
-  return {
-    token: `${encodedPayload}.${signature}`,
-    expiresAt: new Date(exp).toISOString(),
-  };
-}
-
-export function verifySessionToken(req: IncomingMessage): boolean {
-  const authHeader = req.headers.authorization;
-  if (typeof authHeader !== 'string') return false;
-  const match = authHeader.match(/^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/);
-  if (!match) return false;
-
-  const token = match[1];
-  const dotIdx = token.indexOf('.');
-  if (dotIdx <= 0) return false;
-
-  const encodedPayload = token.slice(0, dotIdx);
-  const providedSig = token.slice(dotIdx + 1);
-  const expectedSig = crypto
-    .createHmac('sha256', getSigningSecret())
-    .update(encodedPayload)
-    .digest('base64url');
-
-  const bufProvided = Buffer.from(providedSig, 'utf8');
-  const bufExpected = Buffer.from(expectedSig, 'utf8');
-  if (bufProvided.length !== bufExpected.length) return false;
-  if (!crypto.timingSafeEqual(bufProvided, bufExpected)) return false;
-
-  try {
-    const parsed = JSON.parse(
-      Buffer.from(encodedPayload, 'base64url').toString('utf8')
-    ) as Partial<AuthTokenPayload>;
-    if (parsed.sub !== 'sipkj-admin' || typeof parsed.exp !== 'number') return false;
-    return parsed.exp > Date.now();
-  } catch {
-    return false;
-  }
 }
 
 export function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
@@ -370,18 +253,15 @@ export async function handleSupabaseStatus(
 
   const urlCheck = getSupabaseUrlCheck();
   const client = getSupabaseAdminClient();
-  const envPasscode = getEnvAdminPasscode();
 
   if (!client) {
     sendJson(res, 200, {
       configured: Boolean(urlCheck.urlError),
       tableReady: false,
-      authRequired: Boolean(envPasscode),
-      authClaimed: Boolean(envPasscode),
-      authMode: envPasscode ? 'env' : 'unclaimed',
+      authRequired: false,
       message:
         urlCheck.urlError ||
-        'SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum diatur di Secrets server.',
+        'SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum diatur di Environment Variables server.',
     });
     return;
   }
@@ -390,9 +270,7 @@ export async function handleSupabaseStatus(
     sendJson(res, 200, {
       configured: true,
       tableReady: true,
-      authRequired: true,
-      authClaimed: Boolean(envPasscode),
-      authMode: envPasscode ? 'env' : 'claimed',
+      authRequired: false,
     });
     return;
   }
@@ -404,9 +282,7 @@ export async function handleSupabaseStatus(
       sendJson(res, 200, {
         configured: true,
         tableReady: false,
-        authRequired: true,
-        authClaimed: Boolean(envPasscode),
-        authMode: envPasscode ? 'env' : 'unclaimed',
+        authRequired: false,
         code: info.code || undefined,
         keyMode: info.keyMode,
         detail: error.message,
@@ -415,35 +291,16 @@ export async function handleSupabaseStatus(
       return;
     }
 
-    let authClaimed = Boolean(envPasscode);
-    let authMode: 'env' | 'claimed' | 'unclaimed' = envPasscode ? 'env' : 'unclaimed';
-
-    if (!envPasscode) {
-      const { data: authRow } = await client
-        .from(TABLE_NAME)
-        .select('id')
-        .eq('id', AUTH_RECORD_ID)
-        .maybeSingle();
-      if (authRow) {
-        authClaimed = true;
-        authMode = 'claimed';
-      }
-    }
-
     sendJson(res, 200, {
       configured: true,
       tableReady: true,
-      authRequired: true,
-      authClaimed,
-      authMode,
+      authRequired: false,
     });
   } catch {
     sendJson(res, 200, {
       configured: true,
       tableReady: false,
-      authRequired: true,
-      authClaimed: Boolean(envPasscode),
-      authMode: envPasscode ? 'env' : 'unclaimed',
+      authRequired: false,
       message: 'Tidak dapat menghubungi server Supabase. Periksa format SUPABASE_URL.',
     });
   }
@@ -454,153 +311,11 @@ export async function handleSupabaseAuth(req: IncomingMessage, res: ServerRespon
     sendJson(res, 405, { ok: false, message: 'Metode tidak diizinkan.' });
     return;
   }
-
-  const client = getSupabaseAdminClient();
-  if (!client) {
-    sendJson(res, 503, {
-      ok: false,
-      configured: false,
-      message: 'Supabase belum dikonfigurasi di server.',
-    });
-    return;
-  }
-
-  let body: Record<string, unknown>;
-  try {
-    body = await readJsonBody(req, 16_384);
-  } catch (err) {
-    if (err instanceof PayloadTooLargeError) {
-      sendJson(res, 413, { ok: false, message: 'Permintaan terlalu besar.' });
-      return;
-    }
-    sendJson(res, 400, { ok: false, message: 'Format permintaan tidak valid.' });
-    return;
-  }
-
-  const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
-  const mode = body.mode === 'claim' ? 'claim' : 'verify';
-
-  if (!passcode || passcode.length > 128) {
-    sendJson(res, 400, {
-      ok: false,
-      message: 'Passcode wajib diisi (maksimal 128 karakter).',
-    });
-    return;
-  }
-
-  const envPasscode = getEnvAdminPasscode();
-
-  // Environment variable ADMIN_PASSCODE always takes precedence over claimed fallback
-  if (envPasscode) {
-    if (!timingSafeStringEqual(passcode, envPasscode)) {
-      sendJson(res, 401, {
-        ok: false,
-        authMode: 'env',
-        message: 'Passcode admin salah. Periksa kembali ADMIN_PASSCODE.',
-      });
-      return;
-    }
-    const { token, expiresAt } = issueSessionToken();
-    sendJson(res, 200, {
-      ok: true,
-      token,
-      expiresAt,
-      authMode: 'env',
-      message: 'Sinkronisasi cloud berhasil dibuka.',
-    });
-    return;
-  }
-
-  try {
-    const { data: existingAuth, error: selectErr } = await client
-      .from(TABLE_NAME)
-      .select('id, data')
-      .eq('id', AUTH_RECORD_ID)
-      .maybeSingle();
-
-    if (selectErr) {
-      sendJson(res, 500, {
-        ok: false,
-        message: 'Gagal memeriksa kredensial di tabel sipkj_workspaces.',
-      });
-      return;
-    }
-
-    if (!existingAuth) {
-      if (mode !== 'claim') {
-        sendJson(res, 409, {
-          ok: false,
-          needsClaim: true,
-          authMode: 'unclaimed',
-          message: 'Passcode admin belum diatur. Silakan buat passcode baru terlebih dahulu.',
-        });
-        return;
-      }
-
-      if (passcode.length < 6) {
-        sendJson(res, 400, {
-          ok: false,
-          needsClaim: true,
-          message: 'Passcode minimal 6 karakter agar aman untuk deployment publik.',
-        });
-        return;
-      }
-
-      const { salt, hash } = hashPasscodeScrypt(passcode);
-      const now = new Date().toISOString();
-      const { error: insertErr } = await client.from(TABLE_NAME).insert({
-        id: AUTH_RECORD_ID,
-        data: { salt, hash, version: 1, claimedAt: now },
-        updated_by: 'system',
-        updated_at: now,
-      });
-
-      if (insertErr) {
-        const isConflict = insertErr.code === '23505';
-        sendJson(res, isConflict ? 409 : 500, {
-          ok: false,
-          message: isConflict
-            ? 'Passcode admin sudah diatur oleh sesi lain. Silakan masukkan passcode yang berlaku.'
-            : 'Gagal menyimpan passcode admin ke Supabase.',
-        });
-        return;
-      }
-
-      const { token, expiresAt } = issueSessionToken();
-      sendJson(res, 200, {
-        ok: true,
-        token,
-        expiresAt,
-        authMode: 'claimed',
-        message: 'Passcode admin berhasil dibuat dan sinkronisasi cloud aktif.',
-      });
-      return;
-    }
-
-    const storedRecord = existingAuth.data as StoredAuthRecord;
-    if (!verifyPasscodeScrypt(passcode, storedRecord)) {
-      sendJson(res, 401, {
-        ok: false,
-        authMode: 'claimed',
-        message: 'Passcode admin salah.',
-      });
-      return;
-    }
-
-    const { token, expiresAt } = issueSessionToken();
-    sendJson(res, 200, {
-      ok: true,
-      token,
-      expiresAt,
-      authMode: 'claimed',
-      message: 'Sinkronisasi cloud berhasil dibuka.',
-    });
-  } catch {
-    sendJson(res, 500, {
-      ok: false,
-      message: 'Terjadi kesalahan server saat memverifikasi passcode.',
-    });
-  }
+  sendJson(res, 200, {
+    ok: true,
+    authRequired: false,
+    message: 'Sinkronisasi cloud aktif langsung tanpa passcode.',
+  });
 }
 
 export async function handleSupabasePull(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -615,15 +330,6 @@ export async function handleSupabasePull(req: IncomingMessage, res: ServerRespon
       ok: false,
       configured: false,
       message: 'Supabase belum dikonfigurasi di server.',
-    });
-    return;
-  }
-
-  if (!verifySessionToken(req)) {
-    sendJson(res, 401, {
-      ok: false,
-      authRequired: true,
-      message: 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin untuk menarik data.',
     });
     return;
   }
@@ -741,15 +447,6 @@ export async function handleSupabasePush(req: IncomingMessage, res: ServerRespon
       ok: false,
       configured: false,
       message: 'Supabase belum dikonfigurasi di server.',
-    });
-    return;
-  }
-
-  if (!verifySessionToken(req)) {
-    sendJson(res, 401, {
-      ok: false,
-      authRequired: true,
-      message: 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin untuk menyimpan data.',
     });
     return;
   }

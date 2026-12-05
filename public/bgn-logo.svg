@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="bgnRing" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2E6B" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+    <linearGradient id="bgnGold" x1="28" y1="22" x2="92" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#EAB308" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+  </defs>
+  <!-- Outer White Halo & Navy Ring -->
+  <circle cx="60" cy="60" r="57" fill="#FFFFFF" stroke="#0B2E6B" stroke-width="3" />
+  <circle cx="60" cy="60" r="51" fill="url(#bgnRing)" />
+  <circle cx="60" cy="60" r="40" fill="#FFFFFF" stroke="#EAB308" stroke-width="2" />
+
+  <!-- Top & Bottom Circular Text Guides -->
+  <path id="topArc" d="M 16,60 A 44,44 0 1,1 104,60" fill="none" />
+  <path id="botArc" d="M 103,64 A 43,43 0 0,1 17,64" fill="none" />
+  <text fill="#FFFFFF" font-family="Arial, sans-serif" font-size="8.2" font-weight="800" letter-spacing="1.1">
+    <textPath href="#topArc" startOffset="50%" text-anchor="middle">BADAN GIZI NASIONAL</textPath>
+  </text>
+  <text fill="#FDE047" font-family="Arial, sans-serif" font-size="7.4" font-weight="700" letter-spacing="1.2">
+    <textPath href="#botArc" startOffset="50%" text-anchor="middle">REPUBLIK INDONESIA</textPath>
+  </text>
+
+  <!-- Central Garuda Shield & Nutrition Leaf/Rice Motif -->
+  <path d="M60 27 L83 36 V58 C83 74 72 86 60 92 C48 86 37 74 37 58 V36 L60 27 Z" fill="#0B2E6B" stroke="url(#bgnGold)" stroke-width="2.5" />
+  <!-- Golden Wings / Pancasila Shield Accent -->
+  <path d="M27 50 C31 44 37 42 42 44 L42 59 C36 59 30 56 27 50 Z" fill="url(#bgnGold)" />
+  <path d="M93 50 C89 44 83 42 78 44 L78 59 C84 59 90 56 93 50 Z" fill="url(#bgnGold)" />
+  <!-- Inner Bowl & Sprout (Gizi Seimbang) -->
+  <path d="M46 61 H74 C73 70 67 76 60 76 C53 76 47 70 46 61 Z" fill="#FFFFFF" />
+  <path d="M60 60 C60 50 53 43 47 44 C47 52 52 59 60 60 Z" fill="#10B981" />
+  <path d="M60 60 C60 50 67 43 73 44 C73 52 68 59 60 60 Z" fill="#34D399" />
+  <circle cx="60" cy="40" r="4.2" fill="#FDE047" />
+</svg>

@@ -12,14 +12,10 @@ import {
   ExternalLink,
   HardDrive,
   ImageDown,
-  KeyRound,
-  Lock,
   RefreshCw,
   RotateCcw,
   Save,
-  ShieldCheck,
   Trash2,
-  Unlock,
   Upload,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -55,9 +51,6 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
     pushToSupabase,
     pullFromSupabase,
     refreshSupabaseStatus,
-    unlockSync,
-    claimSyncPasscode,
-    lockSync,
     optimizeDatabaseImages,
     pruneOldPhotos,
     updateProfil,
@@ -71,8 +64,6 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
   const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [optimizingImages, setOptimizingImages] = useState(false);
   const [workspaceInput, setWorkspaceInput] = useState<string>(supabaseSync.workspaceId);
-  const [passcodeInput, setPasscodeInput] = useState('');
-  const [passcodeConfirm, setPasscodeConfirm] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const logoKananInputRef = useRef<HTMLInputElement>(null);
@@ -179,14 +170,14 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="space-y-6"
+      className="space-y-6 min-w-0"
     >
       {/* Profil & Kop Surat */}
-      <form onSubmit={handleSaveProfil} className="sipkj-card p-6 space-y-5">
+      <form onSubmit={handleSaveProfil} className="sipkj-card p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
             <h2 className="font-display text-base font-bold text-slate-900">
-              Profil Instansi & Kop Surat SPPG Kramatjaya
+              Profil Instansi & Kop Surat {db.profil.namaInstansi}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Digunakan otomatis pada header aplikasi, Kop Surat 2-logo BGN/Yayasan, dan seluruh PDF
@@ -203,7 +194,7 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Logos Column */}
-          <div className="lg:col-span-4 grid grid-cols-2 lg:grid-cols-1 gap-3">
+          <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
             {/* Logo Kiri (BGN / Utama) */}
             <div className="border border-blue-100 rounded-2xl p-4 bg-[#F4F8FF] flex flex-col items-center justify-center space-y-2.5">
               <div className="text-[11px] font-semibold text-slate-600">Logo Kiri (BGN / SPPG)</div>
@@ -214,9 +205,11 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
                   className="h-20 w-auto max-w-[120px] object-contain rounded-xl bg-white p-1.5 border border-blue-100"
                 />
               ) : (
-                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#0F296B] to-[#1D4ED8] text-white font-display font-bold text-base flex items-center justify-center shadow-md">
-                  BGN
-                </div>
+                <img
+                  src="/bgn-logo.svg"
+                  alt="Logo BGN"
+                  className="h-20 w-20 object-contain rounded-xl bg-white p-1.5 border border-blue-100"
+                />
               )}
               <input
                 ref={logoInputRef}
@@ -406,6 +399,18 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
                 className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Waktu Batas Makan Default (Surat Jalan)
+              </label>
+              <input
+                type="text"
+                value={form.waktuBatasMakan || ''}
+                onChange={(e) => setForm({ ...form, waktuBatasMakan: e.target.value })}
+                placeholder="Misal: 11.30 WIB"
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-tabular"
+              />
+            </div>
           </div>
         </div>
 
@@ -458,16 +463,16 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="border border-blue-100 rounded-2xl p-4 flex items-center gap-4 bg-[#F4F8FF]/60">
+          <div className="border border-blue-100 rounded-2xl p-4 flex flex-col sm:flex-row items-center sm:items-start gap-4 bg-[#F4F8FF]/60 min-w-0">
             <div className="p-2 bg-white border border-blue-100 rounded-xl shrink-0">
               <QRCodeSVG value={urlBarang} size={108} />
             </div>
-            <div className="min-w-0 flex-1 space-y-2">
+            <div className="min-w-0 w-full flex-1 space-y-2 text-center sm:text-left">
               <div className="font-display text-sm font-bold text-slate-900">
                 Relawan Penerimaan Barang
               </div>
               <div className="text-[11px] font-tabular text-slate-600 truncate">{urlBarang}</div>
-              <div className="flex flex-wrap gap-2 no-print">
+              <div className="flex flex-wrap justify-center sm:justify-start gap-2 no-print">
                 <button
                   type="button"
                   onClick={() => copyLink(urlBarang, 'b')}
@@ -492,11 +497,11 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
             </div>
           </div>
 
-          <div className="border border-blue-100 rounded-2xl p-4 flex items-center gap-4 bg-[#F4F8FF]/60">
+          <div className="border border-blue-100 rounded-2xl p-4 flex flex-col sm:flex-row items-center sm:items-start gap-4 bg-[#F4F8FF]/60 min-w-0">
             <div className="p-2 bg-white border border-blue-100 rounded-xl shrink-0">
               <QRCodeSVG value={urlLimbah} size={108} />
             </div>
-            <div className="min-w-0 flex-1 space-y-2">
+            <div className="min-w-0 w-full flex-1 space-y-2 text-center sm:text-left">
               <div className="font-display text-sm font-bold text-slate-900">
                 Relawan Data Limbah
               </div>
@@ -546,19 +551,10 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked ? (
+            {supabaseSync.configured && supabaseSync.tableReady ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                 <Cloud className="w-3.5 h-3.5" />
-                <span>Terhubung & Terbuka</span>
-              </span>
-            ) : supabaseSync.configured && supabaseSync.tableReady ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  {supabaseSync.authMode === 'unclaimed'
-                    ? 'Perlu Atur Passcode'
-                    : 'Sinkronisasi Terkunci'}
-                </span>
+                <span>Terhubung Otomatis</span>
               </span>
             ) : supabaseSync.configured ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
@@ -570,20 +566,6 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
                 <CloudOff className="w-3.5 h-3.5" />
                 <span>Mode Lokal (Belum Dikonfigurasi)</span>
               </span>
-            )}
-            {supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  lockSync();
-                  setSyncMessage({ ok: true, text: 'Sesi sinkronisasi cloud dikunci.' });
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
-                title="Kunci sesi sinkronisasi"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Kunci</span>
-              </button>
             )}
             <button
               type="button"
@@ -599,97 +581,6 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
             </button>
           </div>
         </div>
-
-        {/* Keamanan Passcode Admin untuk Deployment Publik / Vercel */}
-        {supabaseSync.configured && supabaseSync.tableReady && !supabaseSync.unlocked && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (supabaseSync.authMode === 'unclaimed') {
-                if (passcodeInput.trim().length < 6) {
-                  setSyncMessage({ ok: false, text: 'Passcode minimal 6 karakter.' });
-                  return;
-                }
-                if (passcodeInput !== passcodeConfirm) {
-                  setSyncMessage({ ok: false, text: 'Konfirmasi passcode tidak cocok.' });
-                  return;
-                }
-                const res = await claimSyncPasscode(passcodeInput);
-                setSyncMessage({ ok: res.ok, text: res.message });
-                if (res.ok) {
-                  setPasscodeInput('');
-                  setPasscodeConfirm('');
-                }
-              } else {
-                const res = await unlockSync(passcodeInput);
-                setSyncMessage({ ok: res.ok, text: res.message });
-                if (res.ok) {
-                  setPasscodeInput('');
-                }
-              }
-            }}
-            className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/80 p-4 space-y-3"
-          >
-            <div className="flex items-start gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
-                {supabaseSync.authMode === 'unclaimed' ? (
-                  <ShieldCheck className="w-4 h-4" />
-                ) : (
-                  <KeyRound className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="font-display text-xs font-bold text-[#0F296B]">
-                  {supabaseSync.authMode === 'unclaimed'
-                    ? 'Aktivasi Passcode Keamanan Cloud (Pertama Kali)'
-                    : 'Masukkan Passcode Admin untuk Sinkronisasi Cloud'}
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                  {supabaseSync.authMode === 'unclaimed'
-                    ? 'Buat passcode admin (minimal 6 karakter) agar data Supabase aman saat aplikasi di-deploy ke Vercel. Anda juga dapat menetapkannya lewat variabel server ADMIN_PASSCODE.'
-                    : 'Sinkronisasi otomatis & akses data Supabase dilindungi passcode agar pengunjung publik tidak dapat membaca atau mengubah database.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <input
-                type="password"
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder={
-                  supabaseSync.authMode === 'unclaimed'
-                    ? 'Buat passcode baru (min. 6 karakter)'
-                    : 'Masukkan passcode admin...'
-                }
-                className="flex-1 min-w-[200px] px-3 py-2 text-xs border border-blue-200 rounded-xl bg-white"
-              />
-              {supabaseSync.authMode === 'unclaimed' && (
-                <input
-                  type="password"
-                  value={passcodeConfirm}
-                  onChange={(e) => setPasscodeConfirm(e.target.value)}
-                  placeholder="Ulangi passcode baru"
-                  className="flex-1 min-w-[180px] px-3 py-2 text-xs border border-blue-200 rounded-xl bg-white"
-                />
-              )}
-              <button
-                type="submit"
-                disabled={supabaseSync.syncing}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-blue-gradient text-xs font-semibold disabled:opacity-50"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>
-                  {supabaseSync.syncing
-                    ? 'Memverifikasi...'
-                    : supabaseSync.authMode === 'unclaimed'
-                      ? 'Simpan & Buka Sinkronisasi'
-                      : 'Buka Sinkronisasi'}
-                </span>
-              </button>
-            </div>
-          </form>
-        )}
 
         {/* Workspace & Sync Controls */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
@@ -876,29 +767,26 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
               </li>
               <li>
                 Di <strong>Settings → Environment Variables</strong> Vercel (atau panel{' '}
-                <strong>Secrets</strong> AI Studio), isi 3 variabel server:{' '}
-                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">SUPABASE_URL</code>,{' '}
+                <strong>Secrets</strong> AI Studio), isi 2 variabel server:{' '}
+                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">SUPABASE_URL</code>{' '}
+                dan{' '}
                 <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
                   SUPABASE_SERVICE_ROLE_KEY
-                </code>
-                , dan{' '}
-                <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
-                  ADMIN_PASSCODE
                 </code>
                 .
               </li>
               <li>
-                Pastikan <strong>Kode Workspace</strong> sama di setiap perangkat (misal:{' '}
+                Pastikan <strong>Kode Workspace</strong> sama di setiap perangkat (default:{' '}
                 <code className="px-1 py-0.5 bg-white rounded border border-blue-100 text-[11px]">
                   {supabaseSync.workspaceId}
                 </code>
-                ). Setelah passcode dibuka, data otomatis tersinkronisasi aman lewat Serverless API.
+                ). Saat dibuka di HP atau perangkat lain, data langsung terhubung dan tersinkron otomatis.
               </li>
             </ol>
           </div>
 
-          <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-slate-900 text-slate-100 p-4 flex flex-col justify-between space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-slate-900 text-slate-100 p-4 flex flex-col justify-between space-y-2.5 min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-blue-300">
                 SQL Setup (Tempel di Supabase SQL Editor)
               </span>
@@ -915,7 +803,7 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
                 <span>{copiedKey === 'sql' ? 'Tersalin' : 'Salin SQL'}</span>
               </button>
             </div>
-            <pre className="text-[10.5px] leading-relaxed font-mono text-slate-200 overflow-x-auto whitespace-pre">
+            <pre className="text-[10.5px] leading-relaxed font-mono text-slate-200 overflow-x-auto whitespace-pre max-w-full">
               {SUPABASE_SQL_SNIPPET}
             </pre>
           </div>

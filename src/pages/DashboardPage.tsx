@@ -14,14 +14,17 @@ import {
 } from 'recharts';
 import {
   ArrowRight,
-  Building2,
   ClipboardCheck,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   FolderDown,
   PackageCheck,
+  QrCode,
+  Settings,
   Trash2,
   Truck,
+  UserCheck,
   Users,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -36,7 +39,6 @@ import {
   currentMonthISO,
   formatAngka,
   formatDesimal,
-  formatHariTanggalID,
   formatTanggalSingkatID,
   todayISO,
 } from '../utils/formatters';
@@ -44,6 +46,8 @@ import {
 interface DashboardPageProps {
   onNavigate: (menu: AdminMenuKey) => void;
   onOpenVolunteer: (route: '#/relawan/penerimaan-barang' | '#/relawan/limbah') => void;
+  onOpenAllMenus?: () => void;
+  onOpenQrModal?: () => void;
 }
 
 const RingProgress: React.FC<{ percent: number; color: string; label: string }> = ({
@@ -88,30 +92,25 @@ const IsometricSppgSvg: React.FC = () => (
     viewBox="0 0 120 92"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    className="w-28 h-22 shrink-0 select-none"
+    className="w-[72px] h-[56px] shrink-0 select-none"
     aria-hidden="true"
-    animate={{ y: [0, -3.5, 0] }}
+    animate={{ y: [0, -3, 0] }}
     transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
   >
-    {/* Ground Diamond Base */}
     <path d="M60 84L10 60L60 36L110 60L60 84Z" fill="white" fillOpacity="0.18" />
     <path d="M60 79L18 59L60 39L102 59L60 79Z" fill="white" fillOpacity="0.28" />
-    {/* Main Tall Building Left */}
     <path d="M38 56V22L56 13V47L38 56Z" fill="#DBEAFE" />
     <path d="M56 13L74 22V56L56 47V13Z" fill="#BFDBFE" />
     <path d="M56 13L74 22L56 31L38 22L56 13Z" fill="#FFFFFF" />
-    {/* Windows Main Building */}
     <path d="M43 27L52 22.5V27L43 31.5V27Z" fill="#2563EB" fillOpacity="0.6" />
     <path d="M43 35L52 30.5V35L43 39.5V35Z" fill="#2563EB" fillOpacity="0.6" />
     <path d="M43 43L52 38.5V43L43 47.5V43Z" fill="#2563EB" fillOpacity="0.6" />
     <path d="M60 22.5L69 27V31.5L60 27V22.5Z" fill="#1D4ED8" fillOpacity="0.5" />
     <path d="M60 30.5L69 35V39.5L60 35V30.5Z" fill="#1D4ED8" fillOpacity="0.5" />
     <path d="M60 38.5L69 43V47.5L60 43V38.5Z" fill="#1D4ED8" fillOpacity="0.5" />
-    {/* Side Wing Building */}
     <path d="M68 62V36L82 29V55L68 62Z" fill="#F8FAFC" />
     <path d="M82 29L94 35V61L82 55V29Z" fill="#BAE6FD" />
     <path d="M82 29L94 35L82 41L68 35L82 29Z" fill="#FFFFFF" />
-    {/* Trees */}
     <circle cx="28" cy="54" r="6" fill="#4ADE80" />
     <circle cx="25" cy="57" r="4.5" fill="#22C55E" />
     <circle cx="96" cy="56" r="5.5" fill="#4ADE80" />
@@ -119,7 +118,20 @@ const IsometricSppgSvg: React.FC = () => (
   </motion.svg>
 );
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpenVolunteer }) => {
+function getSapaanWaktu(): string {
+  const jam = new Date().getHours();
+  if (jam >= 4 && jam < 11) return 'Selamat Pagi,';
+  if (jam >= 11 && jam < 15) return 'Selamat Siang,';
+  if (jam >= 15 && jam < 19) return 'Selamat Sore,';
+  return 'Selamat Malam,';
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  onNavigate,
+  onOpenVolunteer,
+  onOpenAllMenus,
+  onOpenQrModal,
+}) => {
   const { db } = useSipkjStore();
   const [trendMode, setTrendMode] = useState<'harian' | 'bulanan'>('harian');
   const [showBesar, setShowBesar] = useState(true);
@@ -194,10 +206,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
 
   const chartTrenData = useMemo(() => {
     const map = new Map<string, { label: string; porsiBesar: number; porsiKecil: number }>();
-    const sorted = [...db.popRecords].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+    const sorted = [...db.popRecords].sort((a, b) =>
+      (a.tanggal || '').localeCompare(b.tanggal || '')
+    );
 
     sorted.forEach((rec) => {
-      const key = trendMode === 'harian' ? rec.tanggal : rec.tanggal.slice(0, 7);
+      const tgl = rec.tanggal || today;
+      const key = trendMode === 'harian' ? tgl : tgl.slice(0, 7);
       const existing = map.get(key) || {
         label: trendMode === 'harian' ? formatTanggalSingkatID(key) : key,
         porsiBesar: 0,
@@ -209,7 +224,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
     });
 
     return Array.from(map.values());
-  }, [db.popRecords, trendMode]);
+  }, [db.popRecords, trendMode, today]);
 
   const chartLimbahData = useMemo(() => {
     const bulanItems = db.dataLimbah.filter((l) => l.tanggal.startsWith(currentMonth));
@@ -254,184 +269,235 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
   const kpiCards = [
     {
       title: 'Total Penerima Manfaat',
+      mobileTitle: 'Penerima Manfaat',
       value: formatAngka(summary.totalPenerima),
       sub: `Besar ${formatAngka(summary.totalBesar)} · Kecil ${formatAngka(summary.totalKecil)}`,
       bg: 'bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#3B82F6]',
       shadow: 'shadow-[0_12px_28px_rgba(29,78,216,0.28)]',
+      mobileTint: 'bg-blue-50 text-[#1D4ED8]',
       icon: Users,
       onClick: () => onNavigate('penerima'),
     },
     {
       title: 'Sekolah vs Posyandu',
+      mobileTitle: 'Sekolah & Posyandu',
       value: `${formatAngka(summary.totalSekolah)} / ${formatAngka(summary.totalPosyandu)}`,
       sub: `${summary.sekolahUnitCount} Sekolah · ${summary.posyanduUnitCount} Posyandu`,
       bg: 'bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8]',
       shadow: 'shadow-[0_12px_28px_rgba(2,132,199,0.26)]',
+      mobileTint: 'bg-sky-50 text-[#0284C7]',
       icon: ClipboardCheck,
       onClick: () => onNavigate('pop'),
     },
     {
       title: 'Surat Jalan & Driver',
+      mobileTitle: 'Surat Jalan',
       value: `${formatAngka(summary.suratJalanHariIni)} Surat`,
       sub: `${summary.driverAktif} driver aktif bertugas`,
       bg: 'bg-gradient-to-br from-[#059669] via-[#10B981] to-[#34D399]',
       shadow: 'shadow-[0_12px_28px_rgba(5,150,105,0.26)]',
+      mobileTint: 'bg-emerald-50 text-[#059669]',
       icon: Truck,
       onClick: () => onNavigate('driver'),
     },
     {
       title: 'Logistik & Limbah',
+      mobileTitle: 'Logistik & Limbah',
       value: `${formatAngka(summary.penerimaanBulanIni)} Masuk`,
       sub: `Limbah bulan ini ${formatDesimal(summary.limbahBulanIniKg, 1)} kg`,
       bg: 'bg-gradient-to-br from-[#0D9488] via-[#14B8A6] to-[#2DD4BF]',
       shadow: 'shadow-[0_12px_28px_rgba(13,148,136,0.25)]',
+      mobileTint: 'bg-teal-50 text-[#0D9488]',
       icon: PackageCheck,
       onClick: () => onNavigate('penerimaan-barang'),
     },
   ];
 
-  const mobileQuickActions: {
+  const mobileMenuShortcuts: {
     label: string;
-    menu: AdminMenuKey;
     icon: React.ComponentType<{ className?: string }>;
-    iconColor: string;
+    tint: string;
+    onClick: () => void;
   }[] = [
-    { label: 'Data PM', menu: 'penerima', icon: Users, iconColor: 'text-[#1D4ED8]' },
-    { label: 'BNBA', menu: 'bnba', icon: FileSpreadsheet, iconColor: 'text-[#0284C7]' },
-    { label: 'Isi POP', menu: 'pop', icon: ClipboardCheck, iconColor: 'text-amber-500' },
-    { label: 'Surat Jalan', menu: 'driver', icon: Truck, iconColor: 'text-[#2563EB]' },
-    { label: 'Barang', menu: 'penerimaan-barang', icon: PackageCheck, iconColor: 'text-[#059669]' },
-    { label: 'Limbah', menu: 'limbah', icon: Trash2, iconColor: 'text-orange-500' },
-    { label: 'Menu', menu: 'menu-harian', icon: UtensilsCrossed, iconColor: 'text-[#0D9488]' },
-    { label: 'Laporan', menu: 'pusat-laporan', icon: FolderDown, iconColor: 'text-[#0F296B]' },
+    {
+      label: 'Data PM',
+      icon: Users,
+      tint: 'bg-blue-50 text-[#1D4ED8]',
+      onClick: () => onNavigate('penerima'),
+    },
+    {
+      label: 'Data BNBA',
+      icon: FileSpreadsheet,
+      tint: 'bg-cyan-50 text-[#0891B2]',
+      onClick: () => onNavigate('bnba'),
+    },
+    {
+      label: 'Isi POP',
+      icon: ClipboardCheck,
+      tint: 'bg-sky-50 text-[#0284C7]',
+      onClick: () => onNavigate('pop'),
+    },
+    {
+      label: 'Surat Jalan',
+      icon: Truck,
+      tint: 'bg-emerald-50 text-[#059669]',
+      onClick: () => onNavigate('driver'),
+    },
+    {
+      label: 'Barang',
+      icon: PackageCheck,
+      tint: 'bg-indigo-50 text-[#4338CA]',
+      onClick: () => onNavigate('penerimaan-barang'),
+    },
+    {
+      label: 'Limbah',
+      icon: Trash2,
+      tint: 'bg-amber-50 text-amber-600',
+      onClick: () => onNavigate('limbah'),
+    },
+    {
+      label: 'Data PIC',
+      icon: UserCheck,
+      tint: 'bg-rose-50 text-rose-600',
+      onClick: () => onNavigate('pic'),
+    },
+    {
+      label: 'Menu Harian',
+      icon: UtensilsCrossed,
+      tint: 'bg-teal-50 text-[#0D9488]',
+      onClick: () => onNavigate('menu-harian'),
+    },
+    {
+      label: 'Buat Surat',
+      icon: FileText,
+      tint: 'bg-violet-50 text-violet-600',
+      onClick: () => onNavigate('surat'),
+    },
+    {
+      label: 'Laporan',
+      icon: FolderDown,
+      tint: 'bg-blue-50 text-[#1E40AF]',
+      onClick: () => onNavigate('pusat-laporan'),
+    },
+    {
+      label: 'QR Relawan',
+      icon: QrCode,
+      tint: 'bg-emerald-50 text-[#059669]',
+      onClick: () => (onOpenQrModal ? onOpenQrModal() : onOpenVolunteer('#/relawan/penerimaan-barang')),
+    },
+    {
+      label: 'Pengaturan',
+      icon: Settings,
+      tint: 'bg-slate-100 text-slate-700',
+      onClick: () => onNavigate('pengaturan'),
+    },
   ];
 
   return (
     <>
       {/* =================================================================
-          MOBILE DASHBOARD (< lg)
+          MOBILE DASHBOARD (< lg) — Original SIPKJ Ocean-Blue Mobile View
          ================================================================= */}
-      <div className="lg:hidden space-y-5">
-        {/* Hero Welcome Banner Card */}
-        <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F296B] via-[#1D4ED8] to-[#0284C7] p-4 text-white shadow-[0_14px_30px_rgba(29,78,216,0.3)] flex items-center justify-between gap-2"
-        >
-          <div className="min-w-0 flex-1 z-10">
-            <h2 className="font-display text-lg font-bold tracking-tight leading-snug">
-              Selamat Datang!
-            </h2>
-            <p className="text-xs text-sky-100/95 mt-1 leading-relaxed">
-              {formatHariTanggalID(today)}
-            </p>
-            <p className="text-[11px] text-sky-100/85 mt-0.5 font-tabular">
-              {formatAngka(summary.totalPenerima)} porsi siap didistribusikan.
-            </p>
+      <div className="lg:hidden space-y-2.5 min-w-0">
+        {/* Compact Ocean-Blue Hero Banner with Isometric SPPG SVG */}
+        <section className="relative overflow-hidden rounded-[18px] bg-gradient-to-br from-[#0F296B] via-[#1D4ED8] to-[#0284C7] text-white px-3.5 py-3 shadow-[0_10px_24px_rgba(29,78,216,0.24)]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-32 h-32 rounded-full bg-sky-300/20 blur-2xl"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="text-[10.5px] font-medium text-sky-100/90 leading-none">
+                {getSapaanWaktu()}
+              </div>
+              <h2 className="font-display text-[15px] font-bold text-white leading-tight truncate mt-0.5">
+                {db.profil.kepalaSppg}
+              </h2>
+              <p className="text-[10px] text-blue-100/90 truncate mt-0.5">
+                {db.profil.namaInstansi} · ID {db.profil.idSppg || 'GGT329QB'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('pop')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white text-[#1D4ED8] text-[11px] font-bold shadow-xs active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  Isi POP Hari Ini
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('driver')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold backdrop-blur-xs active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  Surat Jalan
+                </button>
+              </div>
+            </div>
+
+            <IsometricSppgSvg />
           </div>
-          <IsometricSppgSvg />
-        </motion.section>
-
-        {/* 2x2 Compact Metric Cards */}
-        <section className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate('penerima')}
-            className="bg-white rounded-2xl p-3.5 border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform"
-          >
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Total PM</div>
-              <div className="font-display text-xl font-extrabold text-[#0F172A] font-tabular mt-0.5 leading-tight">
-                {formatAngka(summary.totalPenerima)}
-              </div>
-              <div className="text-[10.5px] font-medium text-[#059669] font-tabular mt-0.5 truncate">
-                +{formatAngka(summary.totalBesar)} besar
-              </div>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('pop')}
-            className="bg-white rounded-2xl p-3.5 border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform"
-          >
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Unit Layanan</div>
-              <div className="font-display text-xl font-extrabold text-[#0F172A] font-tabular mt-0.5 leading-tight">
-                {formatAngka(summary.sekolahUnitCount + summary.posyanduUnitCount)}
-              </div>
-              <div className="text-[10.5px] font-medium text-[#059669] font-tabular mt-0.5 truncate">
-                {summary.sekolahUnitCount} Sek · {summary.posyanduUnitCount} Pos
-              </div>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#059669] flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('driver')}
-            className="bg-white rounded-2xl p-3.5 border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform"
-          >
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Surat Jalan</div>
-              <div className="font-display text-xl font-extrabold text-[#0F172A] font-tabular mt-0.5 leading-tight">
-                {formatAngka(summary.suratJalanHariIni)}
-              </div>
-              <div className="text-[10.5px] font-medium text-amber-600 font-tabular mt-0.5 truncate">
-                {summary.driverAktif} driver aktif
-              </div>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
-              <Truck className="w-5 h-5" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('penerimaan-barang')}
-            className="bg-white rounded-2xl p-3.5 border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] flex items-center justify-between gap-2 text-left active:scale-[0.98] transition-transform"
-          >
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-500 truncate">Barang Masuk</div>
-              <div className="font-display text-xl font-extrabold text-[#0F172A] font-tabular mt-0.5 leading-tight">
-                {formatAngka(summary.penerimaanBulanIni)}
-              </div>
-              <div className="text-[10.5px] font-medium text-[#0284C7] font-tabular mt-0.5 truncate">
-                Limbah {formatDesimal(summary.limbahBulanIniKg, 1)} kg
-              </div>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0284C7] flex items-center justify-center shrink-0">
-              <PackageCheck className="w-5 h-5" />
-            </div>
-          </button>
         </section>
 
-        {/* Quick Actions 4x2 Grid */}
-        <section>
-          <h3 className="font-display text-[15px] font-bold text-[#0F172A] mb-2.5">
-            Aksi Cepat
-          </h3>
-          <div className="grid grid-cols-4 gap-2.5">
-            {mobileQuickActions.map((act) => {
-              const Icon = act.icon;
+        {/* Seamless Compact 2x2 KPI Summary Cards */}
+        <section className="grid grid-cols-2 gap-2">
+          {kpiCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.title}
+                type="button"
+                onClick={card.onClick}
+                className="bg-white border border-blue-100/80 shadow-[0_3px_12px_rgba(15,41,107,0.04)] rounded-2xl px-2.5 py-2 flex items-center gap-2 text-left hover:bg-blue-50/40 active:scale-[0.98] transition-all min-w-0"
+              >
+                <div
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${card.mobileTint}`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-medium text-slate-500 truncate leading-tight">
+                    {card.mobileTitle}
+                  </div>
+                  <div className="font-display text-[14.5px] font-bold tracking-tight text-[#0F172A] font-tabular leading-tight truncate mt-0.5">
+                    {card.value}
+                  </div>
+                  <div className="text-[9.5px] text-slate-400 font-tabular truncate leading-tight">
+                    {card.sub}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Menu SIPKJ (Above Komposisi, Visible Immediately Without Scrolling) */}
+        <section className="sipkj-card p-3">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-display text-[13px] font-bold text-[#0F172A]">Menu SIPKJ</h3>
+            <button
+              type="button"
+              onClick={() => (onOpenAllMenus ? onOpenAllMenus() : onNavigate('pusat-laporan'))}
+              className="text-[11px] font-semibold text-[#1D4ED8]"
+            >
+              Lihat Semua
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {mobileMenuShortcuts.map((item) => {
+              const Icon = item.icon;
               return (
                 <button
-                  key={act.menu}
+                  key={item.label}
                   type="button"
-                  onClick={() => onNavigate(act.menu)}
-                  className="min-h-[78px] bg-white rounded-2xl border border-blue-100/80 shadow-[0_4px_14px_rgba(15,41,107,0.04)] p-2 flex flex-col items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                  onClick={item.onClick}
+                  className="min-h-[56px] p-1.5 rounded-xl bg-[#F4F8FF] hover:bg-blue-50 border border-blue-100/70 flex flex-col items-center justify-center gap-1 text-center active:scale-95 transition-transform"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-[#EAF1FF] flex items-center justify-center">
-                    <Icon className={`w-[18px] h-[18px] ${act.iconColor}`} />
+                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${item.tint}`}>
+                    <Icon className="w-3.5 h-3.5" />
                   </div>
-                  <span className="text-[11px] font-medium text-[#0F172A] text-center leading-tight whitespace-nowrap">
-                    {act.label}
+                  <span className="text-[9.5px] font-semibold text-[#0F172A] leading-tight line-clamp-1">
+                    {item.label}
                   </span>
                 </button>
               );
@@ -439,96 +505,79 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
           </div>
         </section>
 
-        {/* Recent Activity List */}
-        <section>
-          <div className="flex items-center justify-between mb-2.5">
-            <h3 className="font-display text-[15px] font-bold text-[#0F172A]">
-              Aktivitas Terbaru
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigate('penerimaan-barang')}
-              className="text-xs font-semibold text-[#1D4ED8] py-1 px-1"
-            >
-              Lihat Semua
-            </button>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] divide-y divide-slate-100 overflow-hidden">
-            {aktivitasTerbaru.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                Belum ada aktivitas tercatat.
-              </div>
-            ) : (
-              aktivitasTerbaru.slice(0, 4).map((act) => (
-                <button
-                  key={act.id}
-                  type="button"
-                  onClick={() => onNavigate(act.menu)}
-                  className="w-full min-h-[62px] px-3.5 py-3 flex items-center gap-3 text-left active:bg-slate-50 transition-colors"
-                >
-                  <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      act.tipe === 'Penerimaan Barang'
-                        ? 'bg-emerald-50 text-[#059669]'
-                        : 'bg-amber-50 text-amber-600'
-                    }`}
-                  >
-                    {act.tipe === 'Penerimaan Barang' ? (
-                      <PackageCheck className="w-5 h-5" />
-                    ) : (
-                      <Trash2 className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[#0F172A] truncate">{act.judul}</div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{act.detail}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div
-                      className={`text-[10.5px] font-semibold whitespace-nowrap ${
-                        act.tipe === 'Penerimaan Barang' ? 'text-[#059669]' : 'text-amber-600'
-                      }`}
-                    >
-                      {act.tipe === 'Penerimaan Barang' ? 'Masuk' : 'Limbah'}
-                    </div>
-                    <div className="text-[10px] font-tabular text-slate-400 whitespace-nowrap mt-0.5">
-                      {formatTanggalSingkatID(act.tanggal)}
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Compact Mobile POP Distribution Trend Card */}
-        <section className="bg-white rounded-2xl border border-blue-100/80 shadow-[0_4px_16px_rgba(15,41,107,0.05)] p-4">
-          <div className="flex items-center justify-between gap-2 mb-3">
+        {/* Komposisi Porsi Rings */}
+        <section className="sipkj-card p-3.5">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
             <div>
               <h3 className="font-display text-sm font-bold text-[#0F172A]">
-                Tren Distribusi POP
+                Komposisi Porsi &amp; Layanan
               </h3>
-              <p className="text-[11px] text-slate-500">Porsi Besar vs Kecil</p>
+              <p className="text-[11px] text-slate-500">
+                Total {formatAngka(summary.totalPenerima)} jiwa ({summary.sekolahUnitCount} Sek ·{' '}
+                {summary.posyanduUnitCount} Pos)
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('pop')}
-              className="text-xs font-semibold text-[#1D4ED8]"
+              onClick={() => onNavigate('penerima')}
+              className="text-[11px] font-semibold text-[#1D4ED8] whitespace-nowrap"
             >
-              Detail
+              Kelola PM
             </button>
           </div>
-          <div className="h-[175px] w-full">
+          <div className="grid grid-cols-3 gap-2">
+            <RingProgress percent={summary.pctBesar} color="#1D4ED8" label="Porsi Besar" />
+            <RingProgress percent={summary.pctKecil} color="#0EA5E9" label="Porsi Kecil" />
+            <RingProgress percent={summary.pctSekolah} color="#10B981" label="Sekolah" />
+          </div>
+        </section>
+
+        {/* Statistik Distribusi POP (Mobile) */}
+        <section className="sipkj-card p-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#0F172A]">
+                Statistik Distribusi POP
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Porsi Besar &amp; Kecil ({trendMode === 'harian' ? 'Harian' : 'Bulanan'})
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-0.5 bg-[#EAF1FF] rounded-full">
+              <button
+                type="button"
+                onClick={() => setTrendMode('harian')}
+                className={`px-2.5 py-1 text-[10.5px] font-semibold rounded-full transition-all whitespace-nowrap ${
+                  trendMode === 'harian'
+                    ? 'bg-white text-[#1D4ED8] shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                Harian
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrendMode('bulanan')}
+                className={`px-2.5 py-1 text-[10.5px] font-semibold rounded-full transition-all whitespace-nowrap ${
+                  trendMode === 'bulanan'
+                    ? 'bg-white text-[#1D4ED8] shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                Bulanan
+              </button>
+            </div>
+          </div>
+          <div className="h-[180px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartTrenData} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="mobGradBesar" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#1D4ED8" stopOpacity={0.25} />
+                    <stop offset="5%" stopColor="#1D4ED8" stopOpacity={0.26} />
                     <stop offset="95%" stopColor="#1D4ED8" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="mobGradKecil" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0EA5E9" stopOpacity={0.22} />
+                    <stop offset="5%" stopColor="#0EA5E9" stopOpacity={0.24} />
                     <stop offset="95%" stopColor="#0EA5E9" stopOpacity={0} />
                   </linearGradient>
                 </defs>
@@ -562,6 +611,77 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
                 />
               </AreaChart>
             </ResponsiveContainer>
+          </div>
+        </section>
+
+        {/* Aktivitas Terbaru & Shortcut Relawan */}
+        <section className="sipkj-card p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-display text-sm font-bold text-[#0F172A]">Aktivitas Terbaru</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate('penerimaan-barang')}
+              className="text-[11px] font-semibold text-[#1D4ED8]"
+            >
+              Lihat Semua
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {aktivitasTerbaru.length === 0 ? (
+              <div className="py-5 text-center text-xs text-slate-400">
+                Belum ada aktivitas tercatat.
+              </div>
+            ) : (
+              aktivitasTerbaru.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => onNavigate(act.menu)}
+                  className="w-full flex items-start gap-2.5 text-left"
+                >
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      act.tipe === 'Penerimaan Barang'
+                        ? 'bg-blue-50 text-[#1D4ED8]'
+                        : 'bg-emerald-50 text-[#059669]'
+                    }`}
+                  >
+                    {act.tipe === 'Penerimaan Barang' ? (
+                      <PackageCheck className="w-4 h-4" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#0F172A] truncate">{act.judul}</div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{act.detail}</div>
+                  </div>
+                  <span className="text-[10px] font-tabular text-slate-400 whitespace-nowrap shrink-0 mt-0.5">
+                    {formatTanggalSingkatID(act.tanggal)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenVolunteer('#/relawan/penerimaan-barang')}
+              className="min-h-[44px] px-3 rounded-xl border border-blue-100 bg-[#F4F8FF] text-[11px] font-semibold text-[#1D4ED8] flex items-center justify-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Relawan Barang</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenVolunteer('#/relawan/limbah')}
+              className="min-h-[44px] px-3 rounded-xl border border-emerald-100 bg-emerald-50/50 text-[11px] font-semibold text-[#059669] flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Relawan Limbah</span>
+            </button>
           </div>
         </section>
       </div>
@@ -630,14 +750,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
                     transition={{ duration: 1, ease: 'easeOut' }}
                   />
                 </svg>
-                <div className="absolute w-14 h-14 rounded-full bg-gradient-to-br from-[#0F296B] via-[#1D4ED8] to-[#0284C7] text-white font-display font-bold text-lg flex items-center justify-center shadow-md">
-                  KJ
-                </div>
+                <img
+                  src={db.profil.logoDataUrl || '/bgn-logo.svg'}
+                  alt="Logo BGN"
+                  className="absolute w-14 h-14 rounded-full object-contain bg-white p-1 shadow-md"
+                />
               </div>
 
               <div>
                 <h2 className="font-display text-base font-bold text-[#0F172A]">
-                  {db.profil.namaInstansi}
+                  SIPKJ · {db.profil.namaInstansi}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {db.profil.kepalaSppg} · ID {db.profil.idSppg || 'GGT329QB'}

@@ -5,18 +5,11 @@ export const KopSuratPreview: React.FC<{ profil: ProfilSppg }> = ({ profil }) =>
   return (
     <div className="border-b-4 border-double border-slate-900 pb-3 mb-5">
       <div className="flex items-center justify-between gap-3">
-        {profil.logoDataUrl ? (
-          <img
-            src={profil.logoDataUrl}
-            alt="Logo Kiri"
-            className="h-14 sm:h-16 w-auto max-w-[84px] sm:max-w-[96px] object-contain shrink-0"
-          />
-        ) : (
-          <div className="w-14 h-14 rounded-full border-2 border-amber-400 bg-[#122E5E] flex flex-col items-center justify-center shrink-0 text-white font-display font-bold text-xs">
-            <span>BGN</span>
-            <span className="text-[9px] text-amber-300">SPPG</span>
-          </div>
-        )}
+        <img
+          src={profil.logoDataUrl || '/bgn-logo.svg'}
+          alt="Logo BGN"
+          className="h-14 sm:h-16 w-auto max-w-[84px] sm:max-w-[96px] object-contain shrink-0"
+        />
 
         <div className="flex-1 text-center leading-snug">
           <p className="text-[11px] font-medium tracking-wide text-slate-800 uppercase">

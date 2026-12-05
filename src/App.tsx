@@ -34,6 +34,8 @@ function SipkjRouter() {
     resolveRouteFromHash(typeof window !== 'undefined' ? window.location.hash : '')
   );
   const [activeMenu, setActiveMenu] = useState<AdminMenuKey>('dashboard');
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -66,9 +68,18 @@ function SipkjRouter() {
       activeMenu={activeMenu}
       onSelectMenu={setActiveMenu}
       onOpenVolunteerRoute={navigateToVolunteer}
+      moreSheetOpen={moreSheetOpen}
+      onMoreSheetOpenChange={setMoreSheetOpen}
+      qrModalOpen={qrModalOpen}
+      onQrModalOpenChange={setQrModalOpen}
     >
       {activeMenu === 'dashboard' && (
-        <DashboardPage onNavigate={setActiveMenu} onOpenVolunteer={navigateToVolunteer} />
+        <DashboardPage
+          onNavigate={setActiveMenu}
+          onOpenVolunteer={navigateToVolunteer}
+          onOpenAllMenus={() => setMoreSheetOpen(true)}
+          onOpenQrModal={() => setQrModalOpen(true)}
+        />
       )}
       {activeMenu === 'penerima' && <PenerimaManfaatPage />}
       {activeMenu === 'pop' && <PopPage />}

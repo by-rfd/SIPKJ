@@ -124,14 +124,14 @@ export const LimbahPage: React.FC<LimbahPageProps> = ({ onOpenVolunteer }) => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Header Tabs & Volunteer Button */}
       <div className="sipkj-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-[#EAF1FF] rounded-xl">
+        <div className="flex items-center gap-1 p-1 bg-[#EAF1FF] rounded-xl max-w-full overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('laporan')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+            className={`px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
               activeTab === 'laporan'
                 ? 'bg-white text-[#1D4ED8] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -142,7 +142,7 @@ export const LimbahPage: React.FC<LimbahPageProps> = ({ onOpenVolunteer }) => {
           <button
             type="button"
             onClick={() => setActiveTab('input')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+            className={`px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
               activeTab === 'input'
                 ? 'bg-white text-[#1D4ED8] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'

@@ -151,7 +151,7 @@ export interface PenerimaIndividu {
 
 export interface PopRecord {
   id: string;
-  tanggal: string; // YYYY-MM-DD
+  tanggal?: string; // Opsional untuk kompatibilitas data lama
   instansiId: string;
   namaInstansi: string;
   jenis: JenisInstansi;
@@ -188,6 +188,7 @@ export interface SuratJalan {
   driverNama: string;
   noPolisi: string;
   jamBerangkat: string;
+  waktuBatasMakan?: string;
   tujuanList: TujuanSuratJalan[];
   totalPorsiBesar: number;
   totalPorsiKecil: number;
@@ -254,6 +255,7 @@ export interface PicKontak {
 }
 
 export type JenisSuratResmi =
+  | 'Surat Undangan'
   | 'Surat Tugas'
   | 'Surat Pemberitahuan'
   | 'Berita Acara'
@@ -265,15 +267,39 @@ export interface SuratResmi {
   jenisSurat: JenisSuratResmi;
   nomorSurat: string;
   tanggal: string;
+  sifat?: string;
   lampiran: string;
   perihal: string;
   tujuanNama: string;
   tujuanInstansi: string;
   tujuanAlamat: string;
+  hariTanggalAcara?: string;
+  waktuAcara?: string;
+  tempatAcara?: string;
+  catatanKaki?: string;
+  kopMode?: 'profil' | 'werasari';
   isiSurat: string;
   penandatanganNama: string;
   penandatanganJabatan: string;
   createdAt: string;
+}
+
+export interface KandunganGizi {
+  energiKkal: number;
+  karbohidratGram: number;
+  proteinGram: number;
+  lemakGram: number;
+  seratGram: number;
+}
+
+export function emptyKandunganGizi(): KandunganGizi {
+  return {
+    energiKkal: 0,
+    karbohidratGram: 0,
+    proteinGram: 0,
+    lemakGram: 0,
+    seratGram: 0,
+  };
 }
 
 export interface JadwalMenuHarian {
@@ -285,6 +311,9 @@ export interface JadwalMenuHarian {
   proteinNabati: string;
   sayur: string;
   buah: string;
+  giziKecil?: KandunganGizi;
+  giziBesar?: KandunganGizi;
+  bahanBahan?: string;
   catatan: string;
 }
 
@@ -300,6 +329,7 @@ export interface ProfilSppg {
   kepalaSppg: string;
   nipKepala: string;
   pengawasKeuangan: string;
+  waktuBatasMakan?: string;
   logoDataUrl: string;
   logoKananDataUrl: string;
   pinRelawanEnabled: boolean;

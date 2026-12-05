@@ -16,12 +16,16 @@
 
   html {
     scroll-behavior: smooth;
+    overflow-x: hidden;
+    max-width: 100%;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: var(--sipkj-canvas);
     color: var(--sipkj-ink);
+    overflow-x: hidden;
+    max-width: 100%;
   }
 }
 

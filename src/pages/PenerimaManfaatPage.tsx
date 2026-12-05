@@ -447,11 +447,11 @@ export const PenerimaManfaatPage: React.FC = () => {
       {/* Toolbar & Filter */}
       <div className="sipkj-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[#EAF1FF] rounded-xl">
+          <div className="flex items-center gap-1 p-1 bg-[#EAF1FF] rounded-xl max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('instansi')}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+              className={`px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 activeTab === 'instansi'
                   ? 'bg-white text-[#1D4ED8] shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -462,7 +462,7 @@ export const PenerimaManfaatPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('individu')}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+              className={`px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 activeTab === 'individu'
                   ? 'bg-white text-[#1D4ED8] shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'

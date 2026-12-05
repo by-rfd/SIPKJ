@@ -26,9 +26,6 @@ const MAX_CLIENT_PUSH_BYTES = 4_300_000;
 export interface SupabaseSyncState {
   configured: boolean;
   tableReady: boolean;
-  authRequired: boolean;
-  authClaimed: boolean;
-  authMode: 'env' | 'claimed' | 'unclaimed';
   unlocked: boolean;
   syncing: boolean;
   lastSyncedAt: string | null;
@@ -44,9 +41,6 @@ interface SipkjContextValue {
   pushToSupabase: () => Promise<{ ok: boolean; message: string }>;
   pullFromSupabase: () => Promise<{ ok: boolean; message: string }>;
   refreshSupabaseStatus: () => Promise<void>;
-  unlockSync: (passcode: string) => Promise<{ ok: boolean; message: string; needsClaim?: boolean }>;
-  claimSyncPasscode: (passcode: string) => Promise<{ ok: boolean; message: string }>;
-  lockSync: () => void;
   optimizeDatabaseImages: () => Promise<{
     ok: boolean;
     compressedCount: number;
@@ -68,9 +62,13 @@ interface SipkjContextValue {
   addManyIndividu: (items: Omit<PenerimaIndividu, 'id' | 'createdAt'>[]) => void;
   updateIndividu: (item: PenerimaIndividu) => void;
   deleteIndividu: (id: string) => void;
+  deleteManyIndividu: (ids: string[]) => void;
+  clearAllIndividu: () => void;
   // POP
   upsertPop: (item: Omit<PopRecord, 'id'> & { id?: string }) => void;
   deletePop: (id: string) => void;
+  deleteManyPop: (ids: string[]) => void;
+  clearAllPop: () => void;
   // Driver
   upsertDriver: (item: Omit<Driver, 'id'> & { id?: string }) => void;
   deleteDriver: (id: string) => void;
@@ -112,6 +110,26 @@ function loadWorkspaceId(): string {
 }
 
 function normalizeDatabase(parsed: Partial<SipkjDatabase>): SipkjDatabase {
+  const rawMenus = Array.isArray(parsed.jadwalMenu) ? parsed.jadwalMenu : INITIAL_SEED_DATA.jadwalMenu;
+  const jadwalMenu = rawMenus.map((m) => ({
+    ...m,
+    giziKecil: {
+      energiKkal: Number(m.giziKecil?.energiKkal ?? 0),
+      karbohidratGram: Number(m.giziKecil?.karbohidratGram ?? 0),
+      proteinGram: Number(m.giziKecil?.proteinGram ?? 0),
+      lemakGram: Number(m.giziKecil?.lemakGram ?? 0),
+      seratGram: Number(m.giziKecil?.seratGram ?? 0),
+    },
+    giziBesar: {
+      energiKkal: Number(m.giziBesar?.energiKkal ?? 0),
+      karbohidratGram: Number(m.giziBesar?.karbohidratGram ?? 0),
+      proteinGram: Number(m.giziBesar?.proteinGram ?? 0),
+      lemakGram: Number(m.giziBesar?.lemakGram ?? 0),
+      seratGram: Number(m.giziBesar?.seratGram ?? 0),
+    },
+    bahanBahan: typeof m.bahanBahan === 'string' ? m.bahanBahan : '',
+  }));
+
   return {
     profil: { ...INITIAL_SEED_DATA.profil, ...(parsed.profil ?? {}) },
     instansi: Array.isArray(parsed.instansi) ? parsed.instansi : INITIAL_SEED_DATA.instansi,
@@ -125,7 +143,7 @@ function normalizeDatabase(parsed: Partial<SipkjDatabase>): SipkjDatabase {
     dataLimbah: Array.isArray(parsed.dataLimbah) ? parsed.dataLimbah : INITIAL_SEED_DATA.dataLimbah,
     picList: Array.isArray(parsed.picList) ? parsed.picList : INITIAL_SEED_DATA.picList,
     suratResmi: Array.isArray(parsed.suratResmi) ? parsed.suratResmi : INITIAL_SEED_DATA.suratResmi,
-    jadwalMenu: Array.isArray(parsed.jadwalMenu) ? parsed.jadwalMenu : INITIAL_SEED_DATA.jadwalMenu,
+    jadwalMenu,
   };
 }
 
@@ -163,10 +181,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [supabaseSync, setSupabaseSync] = useState<SupabaseSyncState>(() => ({
     configured: false,
     tableReady: false,
-    authRequired: true,
-    authClaimed: false,
-    authMode: 'unclaimed',
-    unlocked: false,
+    unlocked: true,
     syncing: false,
     lastSyncedAt: null,
     error: null,
@@ -180,44 +195,20 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const workspaceIdRef = useRef<string>(supabaseSync.workspaceId);
   workspaceIdRef.current = supabaseSync.workspaceId;
 
-  // Token disimpan eksklusif di memori React (tidak pernah di localStorage/sessionStorage)
-  const authTokenRef = useRef<string | null>(null);
-
   const isFirstMountRef = useRef(true);
   const skipNextPushRef = useRef(false);
+  const initialPullDoneRef = useRef(false);
   const lastRemoteUpdatedAtRef = useRef<string | null>(null);
   const lastPushedDataJsonRef = useRef<string | null>(null);
   const pushTimeoutRef = useRef<number | null>(null);
   const isPushingRef = useRef(false);
 
-  const getAuthHeaders = useCallback((): Record<string, string> => {
-    const token = authTokenRef.current;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }, []);
-
   const pullFromSupabaseInternal = useCallback(
     async (wsId: string, silentIfMissing = false) => {
       setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
       try {
-        const resp = await fetch(`/api/supabase/pull?workspaceId=${encodeURIComponent(wsId)}`, {
-          headers: getAuthHeaders(),
-        });
+        const resp = await fetch(`/api/supabase/pull?workspaceId=${encodeURIComponent(wsId)}`);
         const json = await safeReadJson(resp);
-
-        if (resp.status === 401 || json?.authRequired) {
-          authTokenRef.current = null;
-          const msg =
-            typeof json?.message === 'string'
-              ? json.message
-              : 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin.';
-          setSupabaseSync((prev) => ({
-            ...prev,
-            syncing: false,
-            unlocked: false,
-            error: silentIfMissing ? null : msg,
-          }));
-          return { ok: false, message: msg };
-        }
 
         if (!resp.ok || !json?.ok) {
           const msg =
@@ -240,13 +231,14 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             tableReady: true,
             error: null,
           }));
-          return { ok: true, message: 'Data lokal sudah paling baru.' };
+          return { ok: true, found: true, message: 'Data lokal sudah paling baru.' };
         }
 
         if (!json.found || !json.data) {
           setSupabaseSync((prev) => ({ ...prev, syncing: false, error: null }));
           return {
             ok: true,
+            found: false,
             message: silentIfMissing
               ? 'Workspace belum memiliki data di Supabase.'
               : 'Workspace ini belum tersimpan di Supabase. Klik "Kirim Data ke Supabase" untuk mengunggah data awal.',
@@ -266,14 +258,14 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           lastSyncedAt: updatedAt || new Date().toISOString(),
           error: null,
         }));
-        return { ok: true, message: 'Data terbaru berhasil ditarik dari Supabase.' };
+        return { ok: true, found: true, message: 'Data terbaru berhasil ditarik dari Supabase.' };
       } catch {
         const msg = 'Tidak dapat terhubung ke server Supabase.';
         setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
         return { ok: false, message: msg };
       }
     },
-    [getAuthHeaders]
+    []
   );
 
   const pushToSupabaseInternal = useCallback(
@@ -308,27 +300,10 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...getAuthHeaders(),
           },
           body: bodyStr,
         });
         const json = await safeReadJson(resp);
-
-        if (resp.status === 401 || json?.authRequired) {
-          authTokenRef.current = null;
-          const msg =
-            typeof json?.message === 'string'
-              ? json.message
-              : 'Sinkronisasi cloud terkunci. Masukkan Passcode Admin.';
-          setSupabaseSync((prev) => ({
-            ...prev,
-            syncing: false,
-            unlocked: false,
-            error: msg,
-          }));
-          isPushingRef.current = false;
-          return { ok: false, message: msg };
-        }
 
         if (resp.status === 413) {
           const msg =
@@ -375,7 +350,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { ok: false, message: msg };
       }
     },
-    [getAuthHeaders]
+    []
   );
 
   const refreshSupabaseStatus = useCallback(async () => {
@@ -386,108 +361,25 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!status) return;
       const configured = Boolean(status.configured);
       const tableReady = Boolean(status.tableReady);
-      const authRequired = status.authRequired !== false;
-      const authClaimed = Boolean(status.authClaimed);
-      const authMode =
-        status.authMode === 'env' || status.authMode === 'claimed'
-          ? status.authMode
-          : 'unclaimed';
 
       setSupabaseSync((prev) => ({
         ...prev,
         configured,
         tableReady,
-        authRequired,
-        authClaimed,
-        authMode,
-        unlocked: Boolean(authTokenRef.current) || !authRequired,
+        unlocked: true,
         error: typeof status.message === 'string' ? status.message : null,
       }));
-      if (configured && tableReady && authTokenRef.current) {
-        await pullFromSupabaseInternal(workspaceIdRef.current, true);
+      if (configured && tableReady) {
+        const pullRes = await pullFromSupabaseInternal(workspaceIdRef.current, true);
+        if (pullRes.ok && pullRes.found === false) {
+          await pushToSupabaseInternal(workspaceIdRef.current, dbRef.current, true);
+        }
+        initialPullDoneRef.current = true;
       }
     } catch {
       // ignore offline or static preview errors
     }
-  }, [pullFromSupabaseInternal]);
-
-  const authenticateSync = useCallback(
-    async (passcode: string, mode: 'claim' | 'verify') => {
-      const clean = passcode.trim();
-      if (!clean) {
-        return { ok: false, message: 'Masukkan passcode terlebih dahulu.' };
-      }
-      if (mode === 'claim' && clean.length < 6) {
-        return { ok: false, message: 'Passcode minimal 6 karakter.' };
-      }
-
-      setSupabaseSync((prev) => ({ ...prev, syncing: true, error: null }));
-      try {
-        const resp = await fetch('/api/supabase/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passcode: clean, mode }),
-        });
-        const json = await safeReadJson(resp);
-        if (!resp.ok || !json?.ok || typeof json.token !== 'string') {
-          const msg =
-            typeof json?.message === 'string'
-              ? json.message
-              : 'Gagal memverifikasi passcode admin.';
-          setSupabaseSync((prev) => ({
-            ...prev,
-            syncing: false,
-            authClaimed: json?.needsClaim ? false : prev.authClaimed,
-            authMode: json?.needsClaim ? 'unclaimed' : prev.authMode,
-            error: msg,
-          }));
-          return { ok: false, message: msg, needsClaim: Boolean(json?.needsClaim) };
-        }
-
-        authTokenRef.current = json.token;
-        const nextMode =
-          json.authMode === 'env' || json.authMode === 'claimed' ? json.authMode : 'claimed';
-        setSupabaseSync((prev) => ({
-          ...prev,
-          syncing: false,
-          authRequired: true,
-          authClaimed: true,
-          authMode: nextMode,
-          unlocked: true,
-          error: null,
-        }));
-
-        await pullFromSupabaseInternal(workspaceIdRef.current, true);
-        return {
-          ok: true,
-          message:
-            typeof json.message === 'string'
-              ? json.message
-              : 'Sinkronisasi cloud berhasil dibuka.',
-        };
-      } catch {
-        const msg = 'Tidak dapat menghubungi server autentikasi.';
-        setSupabaseSync((prev) => ({ ...prev, syncing: false, error: msg }));
-        return { ok: false, message: msg };
-      }
-    },
-    [pullFromSupabaseInternal]
-  );
-
-  const unlockSync = useCallback(
-    (passcode: string) => authenticateSync(passcode, 'verify'),
-    [authenticateSync]
-  );
-
-  const claimSyncPasscode = useCallback(
-    (passcode: string) => authenticateSync(passcode, 'claim'),
-    [authenticateSync]
-  );
-
-  const lockSync = useCallback(() => {
-    authTokenRef.current = null;
-    setSupabaseSync((prev) => ({ ...prev, unlocked: false, error: null }));
-  }, []);
+  }, [pullFromSupabaseInternal, pushToSupabaseInternal]);
 
   // Cek koneksi Supabase saat aplikasi pertama kali dibuka
   useEffect(() => {
@@ -515,7 +407,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    if (!supabaseSync.configured || !supabaseSync.tableReady || !supabaseSync.unlocked) {
+    if (!supabaseSync.configured || !supabaseSync.tableReady || !initialPullDoneRef.current) {
       return;
     }
 
@@ -532,26 +424,21 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         window.clearTimeout(pushTimeoutRef.current);
       }
     };
-  }, [db, supabaseSync.configured, supabaseSync.tableReady, supabaseSync.unlocked, pushToSupabaseInternal]);
+  }, [db, supabaseSync.configured, supabaseSync.tableReady, pushToSupabaseInternal]);
 
-  // Sinkronisasi ringan setiap 45 detik (hanya menarik data penuh jika updated_at berubah)
+  // Sinkronisasi ringan setiap 20 detik + langsung cek saat tab kembali aktif (HP/Komputer)
   useEffect(() => {
-    if (!supabaseSync.configured || !supabaseSync.tableReady || !supabaseSync.unlocked) return;
-    const interval = window.setInterval(async () => {
+    if (!supabaseSync.configured || !supabaseSync.tableReady) return;
+
+    const checkRemoteChanges = async () => {
       if (document.visibilityState !== 'visible' || isPushingRef.current) return;
       try {
         const sinceQuery = lastRemoteUpdatedAtRef.current
           ? `&since=${encodeURIComponent(lastRemoteUpdatedAtRef.current)}`
           : '';
         const resp = await fetch(
-          `/api/supabase/pull?workspaceId=${encodeURIComponent(workspaceIdRef.current)}${sinceQuery}`,
-          { headers: getAuthHeaders() }
+          `/api/supabase/pull?workspaceId=${encodeURIComponent(workspaceIdRef.current)}${sinceQuery}`
         );
-        if (resp.status === 401) {
-          authTokenRef.current = null;
-          setSupabaseSync((prev) => ({ ...prev, unlocked: false }));
-          return;
-        }
         if (!resp.ok) return;
         const json = await safeReadJson(resp);
         if (json?.unchanged) return;
@@ -576,10 +463,28 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch {
         // ignore transient network errors during background poll
       }
-    }, 45000);
+    };
 
-    return () => window.clearInterval(interval);
-  }, [supabaseSync.configured, supabaseSync.tableReady, supabaseSync.unlocked, getAuthHeaders]);
+    const interval = window.setInterval(() => {
+      void checkRemoteChanges();
+    }, 20000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkRemoteChanges();
+      }
+    };
+    const onFocus = () => {
+      void checkRemoteChanges();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [supabaseSync.configured, supabaseSync.tableReady]);
 
   // Listen to storage events across tabs (e.g., volunteer link open in another tab)
   useEffect(() => {
@@ -612,9 +517,15 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore
     }
     lastRemoteUpdatedAtRef.current = null;
+    initialPullDoneRef.current = false;
     setSupabaseSync((prev) => ({ ...prev, workspaceId: clean, error: null }));
-    if (supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked) {
-      void pullFromSupabaseInternal(clean, true);
+    if (supabaseSync.configured && supabaseSync.tableReady) {
+      void pullFromSupabaseInternal(clean, true).then((pullRes) => {
+        if (pullRes.ok && pullRes.found === false) {
+          void pushToSupabaseInternal(clean, dbRef.current, true);
+        }
+        initialPullDoneRef.current = true;
+      });
     }
     return { ok: true, message: `Kode Workspace diubah ke "${clean}".` };
   };
@@ -706,6 +617,21 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   };
 
+  const deleteManyIndividu = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setDb((prev) => ({
+      ...prev,
+      individu: prev.individu.filter((x) => !idSet.has(x.id)),
+    }));
+  };
+
+  const clearAllIndividu = () => {
+    setDb((prev) => ({
+      ...prev,
+      individu: [],
+    }));
+  };
+
   const upsertPop = (item: Omit<PopRecord, 'id'> & { id?: string }) => {
     setDb((prev) => {
       if (item.id) {
@@ -725,6 +651,21 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setDb((prev) => ({
       ...prev,
       popRecords: prev.popRecords.filter((x) => x.id !== id),
+    }));
+  };
+
+  const deleteManyPop = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setDb((prev) => ({
+      ...prev,
+      popRecords: prev.popRecords.filter((x) => !idSet.has(x.id)),
+    }));
+  };
+
+  const clearAllPop = () => {
+    setDb((prev) => ({
+      ...prev,
+      popRecords: [],
     }));
   };
 
@@ -1165,9 +1106,6 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushToSupabase: () => pushToSupabaseInternal(workspaceIdRef.current, dbRef.current, true),
         pullFromSupabase,
         refreshSupabaseStatus,
-        unlockSync,
-        claimSyncPasscode,
-        lockSync,
         optimizeDatabaseImages,
         pruneOldPhotos,
         updateProfil,
@@ -1178,8 +1116,12 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addManyIndividu,
         updateIndividu,
         deleteIndividu,
+        deleteManyIndividu,
+        clearAllIndividu,
         upsertPop,
         deletePop,
+        deleteManyPop,
+        clearAllPop,
         upsertDriver,
         deleteDriver,
         upsertSuratJalan,

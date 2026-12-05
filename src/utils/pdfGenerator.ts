@@ -241,13 +241,33 @@ function drawKopSuratBlock(
   return lineY + (compact ? 5.2 : 7.0);
 }
 
+function drawKopWerasariBlock(
+  doc: JsPdfWithAutoTable,
+  profil: ProfilSppg,
+  startY = 10,
+  compact = false
+): number {
+  const werasariProfil: ProfilSppg = {
+    ...profil,
+    subJudulKop: 'SATUAN PEMENUHAN PELAYANAN GIZI (SPPG)',
+    namaInstansi: 'SPPG WERASARI',
+    idSppg: profil.idSppg || 'GGT329QB',
+    namaYayasan: profil.namaYayasan || 'YAYASAN DARMA BANDHAWA KULINARI',
+    alamat: 'Blok Senin RT. 001 RW. 003 Desa Werasari Kec. Malausma Kab. Majalengka',
+  };
+  return drawKopSuratBlock(doc, werasariProfil, startY, compact);
+}
+
 function addKopSurat(
   doc: JsPdfWithAutoTable,
   profil: ProfilSppg,
   judulDokumen?: string,
-  subJudul?: string
+  subJudul?: string,
+  useWerasariKop = false
 ): number {
-  let y = drawKopSuratBlock(doc, profil, 10, false);
+  let y = useWerasariKop
+    ? drawKopWerasariBlock(doc, profil, 10, false)
+    : drawKopSuratBlock(doc, profil, 10, false);
   const pageWidth = doc.internal.pageSize.getWidth();
   const centerX = pageWidth / 2;
   const maxTitleW = pageWidth - 32;
@@ -280,28 +300,41 @@ function addTandaTanganKepala(
   doc: JsPdfWithAutoTable,
   profil: ProfilSppg,
   startY: number,
-  tanggalStr?: string
+  tanggalStr?: string,
+  showTanggal = true
 ) {
   const pageHeight = doc.internal.pageSize.getHeight();
   const pageWidth = doc.internal.pageSize.getWidth();
-  let y = startY + 8;
-  if (y + 38 > pageHeight - 12) {
+  let y = startY + 6;
+  if (y + 34 > pageHeight - 10) {
     doc.addPage();
-    y = 22;
+    y = 20;
   }
   const xRight = pageWidth - 68;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(...INK_BLACK);
-  doc.text(`${profil.kota}, ${formatTanggalID(tanggalStr || todayISO())}`, xRight, y);
-  doc.text('Kepala SPPG,', xRight, y + 5.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text(profil.kepalaSppg, xRight, y + 24.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.8);
-  if (profil.nipKepala) {
-    doc.text(`ID/NIP. ${profil.nipKepala}`, xRight, y + 29.2);
+  if (showTanggal) {
+    doc.text(`${profil.kota}, ${formatTanggalID(tanggalStr || todayISO())}`, xRight, y);
+    doc.text('Kepala SPPG,', xRight, y + 5.0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(profil.kepalaSppg, xRight, y + 23.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    if (profil.nipKepala) {
+      doc.text(`ID/NIP. ${profil.nipKepala}`, xRight, y + 28.0);
+    }
+  } else {
+    doc.text('Kepala SPPG,', xRight, y);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(profil.kepalaSppg, xRight, y + 19.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    if (profil.nipKepala) {
+      doc.text(`ID/NIP. ${profil.nipKepala}`, xRight, y + 24.0);
+    }
   }
 }
 
@@ -781,7 +814,8 @@ export function exportBnbaListPDF(
     doc,
     profil,
     'DATA PENERIMA MANFAAT (BY NAME BY ADDRESS)',
-    `${scopeLabel ? `${scopeLabel}  ·  ` : ''}Per Tanggal: ${formatTanggalID(todayISO())}`
+    `${scopeLabel ? `${scopeLabel}  ·  ` : ''}Per Tanggal: ${formatTanggalID(todayISO())}`,
+    true
   );
 
   // Summary strip (182mm)
@@ -915,38 +949,13 @@ export function exportBnbaByInstansiPDF(
     .filter(Boolean)
     .join('\n');
 
-  // Header Halaman 1 (BGN Format seperti GODAYA_PIK)
-  if (profil.logoDataUrl) {
-    const drawn = drawAspectImage(doc, profil.logoDataUrl, marginX, 9, 17, 17, 'center');
-    if (!drawn) drawDefaultEmblem(doc, marginX, 9.5, 16);
-  } else {
-    drawDefaultEmblem(doc, marginX, 9.5, 16);
-  }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...INK_BLACK);
-  doc.text('BADAN GIZI NASIONAL (NATIONAL NUTRITION AGENCY)', marginX + 20, 15.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(...INK_MUTED);
-  doc.text(
-    'Jalan Kebon Sirih No. 1, RT.1 RW.7, Kebon Sirih, Kec. Menteng, Jakarta Pusat, Daerah Khusus Jakarta 10340',
-    marginX + 20,
-    20.2,
-    { maxWidth: pageWidth - marginX * 2 - 20 }
-  );
-
-  doc.setDrawColor(...INK_BLACK);
-  doc.setLineWidth(0.75);
-  doc.line(marginX, 28, pageWidth - marginX, 28);
+  // Header Halaman 1: Kop Surat SPPG WERASARI
+  let y = drawKopWerasariBlock(doc, profil, 10, false);
 
   const isPosyandu = instansi.jenis === 'Posyandu';
   const formTitle = isPosyandu
     ? 'FORMULIR PENDATAAN PENERIMA MANFAAT MBG IBU HAMIL, IBU MENYUSUI DAN BALITA'
     : 'FORMULIR PENDATAAN PENERIMA MANFAAT MBG PESERTA DIDIK DAN PENDIDIK';
-
-  let y = 35;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.setTextColor(...INK_BLACK);
@@ -1359,7 +1368,7 @@ export function exportPopPDF(
 
   const sub = tanggalFilter
     ? `Tanggal Distribusi: ${formatTanggalID(tanggalFilter)}`
-    : 'Rekap Semua Tanggal Tercatat';
+    : 'Data Pengisian POP Sekolah & Posyandu';
   let currentY = addKopSurat(doc, profil, 'LAPORAN DATA PENGISIAN POP', sub);
 
   const secPb = sekolahRows.reduce((a, b) => a + b.porsiBesar, 0);
@@ -1546,7 +1555,13 @@ export function exportPopPDF(
     },
   });
 
-  addTandaTanganKepala(doc, profil, doc.lastAutoTable?.finalY ?? currentY + 20, tanggalFilter || todayISO());
+  addTandaTanganKepala(
+    doc,
+    profil,
+    doc.lastAutoTable?.finalY ?? currentY + 14,
+    tanggalFilter || undefined,
+    Boolean(tanggalFilter)
+  );
   doc.save(`Data-Pengisian-POP-${tanggalFilter || todayISO()}.pdf`);
 }
 
@@ -1567,7 +1582,7 @@ export function exportDataPmDriverPDF(
       : drivers;
 
   if (targetDrivers.length === 0) {
-    const y = addKopSurat(doc, profil, 'DATA PENERIMA MANFAAT PER DRIVER PENGANTAR', `Per Tanggal: ${formatTanggalID(todayISO())}`);
+    const y = addKopSurat(doc, profil, 'DATA PENERIMA MANFAAT PER DRIVER PENGANTAR');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10.5);
     doc.text('Belum ada data driver yang terdaftar.', 105, y + 14, { align: 'center' });
@@ -1575,6 +1590,7 @@ export function exportDataPmDriverPDF(
     return;
   }
 
+  const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 14;
 
@@ -1583,9 +1599,15 @@ export function exportDataPmDriverPDF(
     sectionTitle: string,
     namaKolomHeader: 'NAMA SEKOLAH' | 'NAMA POSYANDU' | 'NAMA SEKOLAH / POSYANDU',
     totalLabel: string,
-    items: InstansiPenerima[]
+    items: InstansiPenerima[],
+    compactMode: boolean
   ): number => {
-    let y = drawSectionHeading(doc, sectionTitle, startY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(compactMode ? 9.0 : 9.8);
+    doc.setTextColor(...INK_BLACK);
+    doc.text(sectionTitle, marginX, startY);
+    const y = startY + (compactMode ? 1.8 : 2.5);
+
     let sumPk = 0;
     let sumPb = 0;
     let sumTotal = 0;
@@ -1619,8 +1641,10 @@ export function exportDataPmDriverPDF(
           ? [['', totalLabel, formatAngka(sumPk), formatAngka(sumPb), formatAngka(sumTotal)]]
           : undefined,
       styles: {
-        fontSize: 9.2,
-        cellPadding: { top: 2.2, bottom: 2.2, left: 2.5, right: 2.5 },
+        fontSize: compactMode ? 8.2 : 8.8,
+        cellPadding: compactMode
+          ? { top: 1.35, bottom: 1.35, left: 2.0, right: 2.0 }
+          : { top: 1.8, bottom: 1.8, left: 2.2, right: 2.2 },
         lineColor: BORDER_TABLE,
         lineWidth: 0.3,
         textColor: INK_BLACK,
@@ -1633,7 +1657,7 @@ export function exportDataPmDriverPDF(
         fontStyle: 'bold',
         halign: 'center',
         valign: 'middle',
-        fontSize: 9.2,
+        fontSize: compactMode ? 8.3 : 8.9,
         lineColor: BORDER_TABLE,
         lineWidth: 0.3,
       },
@@ -1643,7 +1667,7 @@ export function exportDataPmDriverPDF(
         fontStyle: 'bold',
         halign: 'right',
         valign: 'middle',
-        fontSize: 9.4,
+        fontSize: compactMode ? 8.4 : 9.0,
         lineColor: BORDER_TABLE,
         lineWidth: 0.3,
       },
@@ -1664,7 +1688,7 @@ export function exportDataPmDriverPDF(
       },
     });
 
-    return (doc.lastAutoTable?.finalY ?? startY + 28) + 8;
+    return (doc.lastAutoTable?.finalY ?? startY + 20) + (compactMode ? 4.2 : 5.8);
   };
 
   targetDrivers.forEach((drv, drvIdx) => {
@@ -1688,14 +1712,16 @@ export function exportDataPmDriverPDF(
       }
     });
 
-    let y = addKopSurat(
-      doc,
-      profil,
-      'DATA PENERIMA MANFAAT PER DRIVER PENGANTAR',
-      `Per Tanggal: ${formatTanggalID(todayISO())}`
-    );
+    // Gunakan layout compact agar 1 driver muat 1 halaman penuh jika memungkinkan
+    const compactMode = tujuan.length >= 6 || posyanduGroups.length > 1;
 
-    // Identitas Driver & Ringkasan Muatan (182mm total)
+    let y = drawKopSuratBlock(doc, profil, 7, true);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(...INK_BLACK);
+    doc.text('DATA PENERIMA MANFAAT PER DRIVER PENGANTAR', pageWidth / 2, y, { align: 'center' });
+    y += 4.5;
+
     let grandPk = 0;
     let grandPb = 0;
     tujuan.forEach((inst) => {
@@ -1727,8 +1753,10 @@ export function exportDataPmDriverPDF(
         ],
       ],
       styles: {
-        fontSize: 8.8,
-        cellPadding: { top: 2, bottom: 2, left: 2.5, right: 2.5 },
+        fontSize: compactMode ? 8.1 : 8.6,
+        cellPadding: compactMode
+          ? { top: 1.4, bottom: 1.4, left: 2.0, right: 2.0 }
+          : { top: 1.7, bottom: 1.7, left: 2.3, right: 2.3 },
         lineColor: BORDER_TABLE,
         lineWidth: 0.3,
         textColor: INK_BLACK,
@@ -1746,7 +1774,7 @@ export function exportDataPmDriverPDF(
       },
     });
 
-    y = (doc.lastAutoTable?.finalY ?? y + 20) + 7;
+    y = (doc.lastAutoTable?.finalY ?? y + 18) + (compactMode ? 4.5 : 6);
 
     let sectionNumber = 1;
     if (sekolahList.length > 0) {
@@ -1755,16 +1783,16 @@ export function exportDataPmDriverPDF(
         `${sectionNumber}. DATA PENERIMA MANFAAT — SEKOLAH`,
         'NAMA SEKOLAH',
         'TOTAL SEKOLAH',
-        sekolahList
+        sekolahList,
+        compactMode
       );
       sectionNumber++;
     }
 
     posyanduGroups.forEach((group) => {
-      const estimatedH = (group.items.length + 3) * 7.5;
-      if (y + Math.min(estimatedH, 38) > pageHeight - 16) {
+      if (y + 22 > pageHeight - 16) {
         doc.addPage();
-        y = 18;
+        y = 16;
       }
       const wilLabel =
         posyanduGroups.length > 1 && group.wilayah !== 'Umum'
@@ -1775,7 +1803,8 @@ export function exportDataPmDriverPDF(
         `${sectionNumber}. DATA PENERIMA MANFAAT — POSYANDU${wilLabel}`,
         'NAMA POSYANDU',
         `TOTAL POSYANDU${posyanduGroups.length > 1 && group.wilayah !== 'Umum' ? ` (${group.wilayah.toUpperCase()})` : ''}`,
-        group.items
+        group.items,
+        compactMode
       );
       sectionNumber++;
     });
@@ -1786,15 +1815,16 @@ export function exportDataPmDriverPDF(
         '1. DAFTAR TITIK PENGANTARAN',
         'NAMA SEKOLAH / POSYANDU',
         'TOTAL',
-        []
+        [],
+        compactMode
       );
     } else if (sekolahList.length > 0 && posyanduList.length > 0) {
-      if (y + 24 > pageHeight - 14) {
+      if (y + 18 > pageHeight - 14) {
         doc.addPage();
-        y = 18;
+        y = 16;
       }
       autoTable(doc, {
-        startY: y - 2,
+        startY: y - 1,
         margin: { left: marginX, right: marginX },
         theme: 'grid',
         head: [['REKAPITULASI TOTAL MUATAN DRIVER', 'TITIK', 'PK', 'PB', 'TOTAL PM']],
@@ -1808,8 +1838,8 @@ export function exportDataPmDriverPDF(
           ],
         ],
         styles: {
-          fontSize: 9.2,
-          cellPadding: 2.4,
+          fontSize: compactMode ? 8.3 : 8.9,
+          cellPadding: compactMode ? 1.6 : 2.1,
           lineColor: BORDER_TABLE,
           lineWidth: 0.3,
           textColor: INK_BLACK,
@@ -1821,7 +1851,7 @@ export function exportDataPmDriverPDF(
           fillColor: HEADER_BG,
           textColor: INK_BLACK,
           fontStyle: 'bold',
-          fontSize: 8.6,
+          fontSize: compactMode ? 8.1 : 8.5,
           halign: 'center',
           lineColor: BORDER_TABLE,
           lineWidth: 0.3,
@@ -1837,10 +1867,11 @@ export function exportDataPmDriverPDF(
           drawCellGridBorder(doc, data.cell);
         },
       });
-      y = (doc.lastAutoTable?.finalY ?? y + 16) + 4;
+      y = (doc.lastAutoTable?.finalY ?? y + 14) + 2;
     }
 
-    addTandaTanganKepala(doc, profil, y);
+    // Tanpa tanggal pada dokumen Data PM Driver
+    addTandaTanganKepala(doc, profil, y, undefined, false);
   });
 
   const suffix = targetDrivers.length === 1 ? targetDrivers[0].nama.replace(/\s+/g, '-') : 'Semua-Driver';
@@ -1854,7 +1885,8 @@ export function exportSuratJalanPDF(
   profil: ProfilSppg,
   sj: SuratJalan,
   drivers: Driver[] = [],
-  picList: PicKontak[] = []
+  picList: PicKontak[] = [],
+  instansiList: InstansiPenerima[] = []
 ) {
   const doc: JsPdfWithAutoTable = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -1863,6 +1895,7 @@ export function exportSuratJalanPDF(
   const driverObj = drivers.find((d) => d.id === sj.driverId || d.nama === sj.driverNama);
   const driverPhone = driverObj?.noHp || '-';
   const hariTanggal = formatHariTanggalID(sj.tanggal);
+  const batasMakan = (sj.waktuBatasMakan || profil.waktuBatasMakan || '11.30 WIB').trim();
 
   const destinations =
     sj.tujuanList.length > 0
@@ -1880,11 +1913,20 @@ export function exportSuratJalanPDF(
   destinations.forEach((t, idx) => {
     if (idx > 0) doc.addPage();
 
+    const targetNameLower = t.namaInstansi.trim().toLowerCase();
     const picObj = picList.find(
-      (p) => p.instansiId === t.instansiId || p.instansiNama.toLowerCase() === t.namaInstansi.toLowerCase()
+      (p) =>
+        (t.instansiId && p.instansiId === t.instansiId) ||
+        p.instansiNama.trim().toLowerCase() === targetNameLower
     );
-    const picNama = picObj?.nama || '........................................';
-    const picHp = picObj?.noHp || '........................................';
+    const instObj = instansiList.find(
+      (ins) =>
+        (t.instansiId && ins.id === t.instansiId) ||
+        ins.nama.trim().toLowerCase() === targetNameLower
+    );
+
+    const picNama = (picObj?.nama || instObj?.picNama || '').trim() || '........................................';
+    const picHp = (picObj?.noHp || instObj?.picHp || '').trim() || '........................................';
     const picRole =
       picObj?.jabatan || (t.jenis === 'Posyandu' ? 'Kader Posyandu' : 'PIC Sekolah');
     const totalPaket = t.porsiBesar + t.porsiKecil;
@@ -1892,151 +1934,153 @@ export function exportSuratJalanPDF(
     const drawMengetahuiBox = (boxY: number) => {
       const boxX = 110;
       const boxW = pageWidth - marginX - boxX;
-      const boxH = 24;
+      const boxH = 31;
       doc.setDrawColor(...INK_BLACK);
       doc.setLineWidth(0.35);
       doc.rect(boxX, boxY, boxW, boxH);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.setTextColor(...INK_BLACK);
-      doc.text('Mengetahui', boxX + boxW / 2, boxY + 4.8, { align: 'center' });
+      doc.text('Mengetahui,', boxX + boxW / 2, boxY + 4.8, { align: 'center' });
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(profil.kepalaSppg, boxX + boxW / 2, boxY + boxH - 6.2, { align: 'center' });
+      doc.text(profil.kepalaSppg, boxX + boxW / 2, boxY + boxH - 6.0, { align: 'center' });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      doc.text(`Kepala ${profil.namaInstansi.toUpperCase()}`, boxX + boxW / 2, boxY + boxH - 2, {
+      doc.text(`Kepala ${profil.namaInstansi.toUpperCase()}`, boxX + boxW / 2, boxY + boxH - 1.8, {
         align: 'center',
         maxWidth: boxW - 4,
       });
     };
 
     // ----- BAGIAN ATAS: BERITA ACARA PENERIMAAN PAKET -----
-    let y = drawKopSuratBlock(doc, profil, 7, true);
+    let y = drawKopSuratBlock(doc, profil, 5.5, true);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...INK_BLACK);
     doc.text('BERITA ACARA PENERIMAAN PAKET', pageWidth / 2, y, { align: 'center' });
-    y += 4.5;
-    doc.setFontSize(10.5);
+    y += 4.3;
+    doc.setFontSize(10.2);
     doc.setTextColor(...INK_BLACK);
     doc.text('PROGRAM MAKAN BERGIZI GRATIS', pageWidth / 2, y, { align: 'center' });
 
-    y += 5.5;
+    y += 5.0;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     const narasiTerima = `Pada Hari ${hariTanggal}, Pukul ............... telah diterima Paket Makanan sejumlah ${formatAngka(
       totalPaket
     )} Paket (${formatAngka(t.porsiBesar)} Porsi Besar / ${formatAngka(
       t.porsiKecil
     )} Porsi Kecil) Makanan Bergizi dari ${profil.namaInstansi} Yang Melayani ${
       t.namaInstansi
-    }, baik dikonsumsi sebelum jam 11.30 WIB.`;
+    }, baik dikonsumsi sebelum jam ${batasMakan}.`;
     const linesTerima = doc.splitTextToSize(narasiTerima, pageWidth - marginX * 2);
     doc.text(linesTerima, marginX, y);
-    y += linesTerima.length * 4.4 + 2;
+    y += linesTerima.length * 4.2 + 2;
 
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text('Yang menyerahkan', marginX, y);
     doc.text(`: ${sj.driverNama} (${sj.noPolisi})`, marginX + 38, y);
-    y += 4.6;
+    y += 4.4;
     doc.text('No. Telepon', marginX, y);
     doc.text(`: ${driverPhone}`, marginX + 38, y);
 
-    y += 10.5;
+    y += 9.5;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text(`( ${sj.driverNama} )`, marginX, y);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.2);
-    y += 4.2;
+    doc.setFontSize(9.0);
+    y += 4.0;
     doc.text('Pengemudi / Assisten', marginX, y);
 
-    y += 5.5;
-    const boxTop1 = y - 1;
+    y += 5.2;
+    const boxTop1 = y - 1.5;
     drawMengetahuiBox(boxTop1);
 
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text('Diterima oleh,', marginX, y);
-    y += 4.6;
+    y += 4.5;
     doc.text(picRole, marginX, y);
     doc.text(`: ${picNama}`, marginX + 38, y);
-    y += 4.6;
+    y += 4.5;
     doc.text('No. Telepon', marginX, y);
     doc.text(`: ${picHp}`, marginX + 38, y);
 
-    y += 12.5;
+    y += 14.5;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text(`( ${picNama} )`, marginX, y);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.2);
-    y += 4.2;
+    doc.setFontSize(9.0);
+    y += 4.0;
     doc.text(picRole, marginX, y);
 
     // Garis pemisah potong dokumen
-    const splitLineY = Math.max(y + 5.5, 144);
+    const splitLineY = Math.max(y + 5.0, boxTop1 + 34.5, 146);
     doc.setDrawColor(...BORDER_GRAY);
     doc.setLineWidth(0.25);
     doc.line(marginX, splitLineY, pageWidth - marginX, splitLineY);
 
     // ----- BAGIAN BAWAH: BERITA ACARA PENGEMBALIAN ALAT MAKAN -----
-    const bottomStart = splitLineY + 4;
+    const bottomStart = splitLineY + 3.5;
     let y2 = drawKopSuratBlock(doc, profil, bottomStart, true);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(...INK_BLACK);
     doc.text('BERITA ACARA PENGEMBALIAN ALAT MAKAN', pageWidth / 2, y2, { align: 'center' });
-    y2 += 4.5;
-    doc.setFontSize(10.5);
+    y2 += 4.3;
+    doc.setFontSize(10.2);
     doc.setTextColor(...INK_BLACK);
     doc.text('PROGRAM MAKAN BERGIZI GRATIS', pageWidth / 2, y2, { align: 'center' });
 
-    y2 += 5.5;
+    y2 += 5.0;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     const narasiKembali = `Pada Hari ${hariTanggal}, Pukul ............... telah diserahkan kembali alat makan sejumlah ${formatAngka(
       totalPaket
     )} Paket Makanan Bergizi dari ${profil.namaInstansi} (${t.namaInstansi}).`;
     const linesKembali = doc.splitTextToSize(narasiKembali, pageWidth - marginX * 2);
     doc.text(linesKembali, marginX, y2);
-    y2 += linesKembali.length * 4.4 + 2;
+    y2 += linesKembali.length * 4.2 + 2;
 
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text('Yang menyerahkan', marginX, y2);
     doc.text(`: ${picNama}`, marginX + 38, y2);
-    y2 += 4.6;
+    y2 += 4.4;
     doc.text('No. Telepon', marginX, y2);
     doc.text(`: ${picHp}`, marginX + 38, y2);
 
-    y2 += 9;
+    y2 += 9.5;
     const boxTop2 = y2 - 2;
     drawMengetahuiBox(boxTop2);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text(`( ${picNama} )`, marginX, y2);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.2);
-    y2 += 4.2;
+    doc.setFontSize(9.0);
+    y2 += 4.0;
     doc.text(picRole, marginX, y2);
 
-    y2 += 7;
-    doc.setFontSize(10);
-    doc.text('Diterima oleh', marginX, y2);
+    y2 += 6.0;
+    doc.setFontSize(9.8);
+    doc.text('Diterima oleh,', marginX, y2);
+    y2 += 4.4;
+    doc.text('Pengemudi', marginX, y2);
     doc.text(`: ${sj.driverNama}`, marginX + 38, y2);
-    y2 += 4.6;
+    y2 += 4.4;
     doc.text('No. Telepon', marginX, y2);
     doc.text(`: ${driverPhone}`, marginX + 38, y2);
 
-    y2 += 12;
+    y2 += 11.5;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.8);
     doc.text(`( ${sj.driverNama} )`, marginX, y2);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.2);
-    doc.text('Pengemudi / Assisten', marginX, y2 + 4.2);
+    doc.setFontSize(9.0);
+    doc.text('Pengemudi / Assisten', marginX, y2 + 4.0);
   });
 
   // Halaman Terakhir: Rekapitulasi Muatan Surat Jalan (Font Besar & Nyaman A4)
@@ -2152,6 +2196,8 @@ export function exportPenerimaanBarangPDF(
   const captionH = 14;
   const cardH = photoH + captionH;
 
+  let lastY = 20;
+
   dateEntries.forEach(([tgl, dayItems], dateIdx) => {
     let y = 14;
     if (dateIdx === 0) {
@@ -2172,7 +2218,7 @@ export function exportPenerimaanBarangPDF(
     y += 5;
 
     for (let i = 0; i < dayItems.length; i += 4) {
-      if (y + cardH > 280) {
+      if (y + cardH > 275) {
         doc.addPage();
         y = 16;
       }
@@ -2223,9 +2269,11 @@ export function exportPenerimaanBarangPDF(
       }
       y += cardH + 3;
     }
+    lastY = y;
   });
 
-  addTandaTanganKepala(doc, profil, 235);
+  // TTD Kepala SPPG tepat di bawah tabel/kotak paling akhir
+  addTandaTanganKepala(doc, profil, lastY + 2);
   doc.save(`Laporan-Penerimaan-${formatBulanTahunID(bulanTahun).replace(/\s+/g, '-')}.pdf`);
 }
 
@@ -2356,18 +2404,116 @@ export function exportLimbahPDF(profil: ProfilSppg, items: DataLimbah[], bulanTa
 }
 
 // =========================================================================
-// 6. SURAT RESMI (A4 PORTRAIT)
+// 6. SURAT RESMI & SURAT UNDANGAN PIC (A4 PORTRAIT)
 // =========================================================================
 export function exportSuratResmiPDF(profil: ProfilSppg, surat: SuratResmi) {
   const doc: JsPdfWithAutoTable = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  let y = addKopSurat(doc, profil);
+  const useWerasari = surat.kopMode === 'werasari';
+  let y = useWerasari ? drawKopWerasariBlock(doc, profil, 10, false) : addKopSurat(doc, profil);
   const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 20;
+  const kotaLabel = useWerasari ? 'Werasari' : profil.kota || 'Kramatjaya';
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.setTextColor(...INK_BLACK);
 
-  doc.text(`${profil.kota}, ${formatTanggalID(surat.tanggal)}`, pageWidth - 20, y, { align: 'right' });
+  if (surat.jenisSurat === 'Surat Undangan') {
+    doc.text(`${kotaLabel}, ${formatTanggalID(surat.tanggal)}`, pageWidth - marginX, y, { align: 'right' });
+    y += 6.5;
+
+    const topBlockY = y;
+    doc.text('Nomor', marginX, y);
+    doc.text(`: ${surat.nomorSurat}`, marginX + 22, y);
+    y += 5.2;
+    doc.text('Sifat', marginX, y);
+    doc.text(`: ${surat.sifat || 'Segera'}`, marginX + 22, y);
+    y += 5.2;
+    doc.text('Lampiran', marginX, y);
+    doc.text(`: ${surat.lampiran || '-'}`, marginX + 22, y);
+    y += 5.2;
+    doc.text('Hal', marginX, y);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`: ${surat.perihal}`, marginX + 22, y, { maxWidth: 66 });
+
+    const rightBlockX = 122;
+    doc.setFont('helvetica', 'normal');
+    doc.text('Kepada', rightBlockX, topBlockY);
+    doc.setFont('helvetica', 'bold');
+    doc.text(surat.tujuanNama || 'PIC Sekolah', rightBlockX, topBlockY + 5.2);
+    doc.setFont('helvetica', 'normal');
+    doc.text('di -', rightBlockX, topBlockY + 10.4);
+    doc.text(surat.tujuanInstansi ? `${surat.tujuanInstansi}` : 'T e m p a t', rightBlockX + 12, topBlockY + 15.6);
+
+    y += 14;
+    doc.setFont('helvetica', 'bolditalic');
+    doc.setFontSize(10.5);
+    doc.text("Assalamu'alaikum Wr. Wb.", marginX + 10, y);
+    y += 8;
+
+    doc.setFont('helvetica', 'normal');
+    const paragraphs = surat.isiSurat.split('\n');
+    const introPara = paragraphs[0]?.trim();
+    const closingPara = paragraphs.slice(1).join('\n').trim();
+
+    if (introPara) {
+      const introLines = doc.splitTextToSize(introPara, pageWidth - marginX * 2 - 4);
+      doc.text(introLines, marginX + 10, y, { maxWidth: pageWidth - marginX * 2 - 10 });
+      y += introLines.length * 5.2 + 5;
+    }
+
+    const detailX = marginX + 18;
+    const valX = detailX + 36;
+    if (surat.hariTanggalAcara) {
+      doc.text('Hari/Tanggal', detailX, y);
+      doc.text(`: ${surat.hariTanggalAcara}`, valX, y);
+      y += 5.5;
+    }
+    if (surat.waktuAcara) {
+      doc.text('Waktu', detailX, y);
+      doc.text(`: ${surat.waktuAcara}`, valX, y);
+      y += 5.5;
+    }
+    if (surat.tempatAcara) {
+      doc.text('Tempat', detailX, y);
+      doc.text(`: ${surat.tempatAcara}`, valX, y);
+      y += 8;
+    }
+
+    if (closingPara) {
+      const closeLines = doc.splitTextToSize(closingPara, pageWidth - marginX * 2 - 4);
+      doc.text(closeLines, marginX + 10, y, { maxWidth: pageWidth - marginX * 2 - 10 });
+      y += closeLines.length * 5.2 + 6;
+    }
+
+    doc.setFont('helvetica', 'bolditalic');
+    doc.text("Wassalamu'alaikum Wr. Wb.", marginX + 10, y);
+
+    const signY = Math.max(y + 12, 188);
+    const signX = 122;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.5);
+    doc.text(`An. ${useWerasari ? 'SPPG Werasari' : profil.namaInstansi}`, signX, signY);
+    doc.setFont('helvetica', 'bold');
+    const namaTtd = surat.penandatanganNama || profil.kepalaSppg;
+    doc.text(namaTtd, signX, signY + 23);
+    const nameW = doc.getTextWidth(namaTtd);
+    doc.setLineWidth(0.35);
+    doc.line(signX, signY + 24.1, signX + nameW, signY + 24.1);
+    doc.setFont('helvetica', 'normal');
+    doc.text(surat.penandatanganJabatan || 'Kepala SPPG', signX, signY + 28.5);
+
+    if (surat.catatanKaki?.trim()) {
+      doc.setFont('helvetica', 'bolditalic');
+      doc.setFontSize(9.5);
+      doc.text(surat.catatanKaki.trim(), marginX, Math.max(signY + 42, 245));
+    }
+
+    doc.save(`${surat.jenisSurat.replace(/\s+/g, '-')}-${surat.nomorSurat.replace(/[/\\]/g, '-')}.pdf`);
+    return;
+  }
+
+  doc.text(`${kotaLabel}, ${formatTanggalID(surat.tanggal)}`, pageWidth - 20, y, { align: 'right' });
 
   doc.text('Nomor', 18, y);
   doc.text(`: ${surat.nomorSurat}`, 44, y);
@@ -2425,4 +2571,362 @@ export function exportSuratResmiPDF(profil: ProfilSppg, surat: SuratResmi) {
   }
 
   doc.save(`${surat.jenisSurat.replace(/\s+/g, '-')}-${surat.nomorSurat.replace(/[/\\]/g, '-')}.pdf`);
+}
+
+// =========================================================================
+// 7. SURAT PERNYATAAN SEKOLAH & POSYANDU (SESUAI TEMPLATE PDF RESMI)
+// =========================================================================
+export interface SuratPernyataanSekolahData {
+  kopSekolah: string;
+  namaKepalaSekolah: string;
+  noTelpKepala: string;
+  namaSekolah: string;
+  npsn: string;
+  alamatSekolah: string;
+  pesertaDidikL: number;
+  pesertaDidikP: number;
+  pendidikL: number;
+  pendidikP: number;
+  tendikL: number;
+  tendikP: number;
+  statusKesediaan: 'bersedia' | 'tidak bersedia';
+  sppgTujuan: string;
+  idSppg: string;
+  tempatTanggal: string;
+}
+
+export function exportSuratPernyataanSekolahPDF(
+  profil: ProfilSppg,
+  data: SuratPernyataanSekolahData
+) {
+  const doc: JsPdfWithAutoTable = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 24;
+
+  let y = 22;
+  doc.setFont('helvetica', 'bolditalic');
+  doc.setFontSize(12);
+  doc.setTextColor(...INK_BLACK);
+  doc.text(data.kopSekolah.trim() || 'KOP SURAT SEKOLAH', pageWidth / 2, y, { align: 'center' });
+
+  y += 12;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  const judul = 'SURAT PERNYATAAN';
+  doc.text(judul, pageWidth / 2, y, { align: 'center' });
+  const jW = doc.getTextWidth(judul);
+  doc.setLineWidth(0.4);
+  doc.line((pageWidth - jW) / 2, y + 1.2, (pageWidth + jW) / 2, y + 1.2);
+
+  y += 10;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.text('Yang bertanda tangan dibawah ini:', marginX, y);
+  y += 8;
+
+  const infoRows: [string, string][] = [
+    ['Nama lengkap Kepala Sekolah', data.namaKepalaSekolah || ''],
+    ['No. Telepon Kepala Sekolah', data.noTelpKepala || ''],
+    ['Nama Sekolah', data.namaSekolah || ''],
+    ['Nomor Pokok Sekolah Nasional', data.npsn || ''],
+    ['Alamat Sekolah', data.alamatSekolah || ''],
+  ];
+  infoRows.forEach(([label, val]) => {
+    doc.text(label, marginX, y);
+    doc.text(`: ${val}`, marginX + 60, y, { maxWidth: pageWidth - marginX * 2 - 60 });
+    y += 7.5;
+  });
+
+  y += 5;
+  const rows: (string | number)[][] = [
+    [1, 'Peserta Didik', data.pesertaDidikL || 0, data.pesertaDidikP || 0, (data.pesertaDidikL || 0) + (data.pesertaDidikP || 0)],
+    [2, 'Tenaga Pendidik', data.pendidikL || 0, data.pendidikP || 0, (data.pendidikL || 0) + (data.pendidikP || 0)],
+    [3, 'Tenaga Kependidikan', data.tendikL || 0, data.tendikP || 0, (data.tendikL || 0) + (data.tendikP || 0)],
+  ];
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    head: [['No', 'Keterangan', 'Laki-laki', 'Perempuan', 'Jumlah']],
+    body: rows,
+    styles: {
+      fontSize: 10,
+      cellPadding: 2.3,
+      lineColor: INK_BLACK,
+      lineWidth: 0.3,
+      textColor: INK_BLACK,
+      fillColor: WHITE_BG,
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: WHITE_BG,
+      textColor: INK_BLACK,
+      fontStyle: 'normal',
+      halign: 'center',
+      lineColor: INK_BLACK,
+      lineWidth: 0.3,
+    },
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center' },
+      1: { cellWidth: 66, halign: 'left' },
+      2: { cellWidth: 28, halign: 'center' },
+      3: { cellWidth: 28, halign: 'center' },
+      4: { cellWidth: 28, halign: 'center' },
+    },
+    didDrawCell(d) {
+      drawCellGridBorder(doc, d.cell);
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y + 32) + 10;
+  const maxW = pageWidth - marginX * 2;
+  const kesediaanTxt = data.statusKesediaan === 'bersedia' ? 'bersedia' : 'tidak bersedia';
+  const sppgDesc = data.sppgTujuan.trim() || 'Satuan Pelayanan Pemenuhan Gizi (SPPG) Majalengka, Malausma, Kramat Jaya';
+  const idSppg = data.idSppg.trim() || profil.idSppg || 'GGT329QB';
+
+  const para1 = `        Dengan ini menyatakan bahwa (${kesediaanTxt}) menerima MBG yang disalurkan oleh ${sppgDesc} dengan No. Id. ${idSppg}.`;
+  const para2 =
+    '        Seluruh data dan informasi yang disampaikan adalah benar dan lengkap sesuai dengan Data Pokok Pendidikan (DAPODIK) serta dapat dipertanggung jawabkan apabila di kemudian hari terbukti data yang disampaikan tidak benar, maka kami bersedia menerima sanksi administratif sesuai ketentuan peraturan perundangan-undangan yang berlaku.';
+  const para3 =
+    '        Demikian Surat Pernyataan ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagaimana mestinya.';
+
+  [para1, para2, para3].forEach((p) => {
+    const lines = doc.splitTextToSize(p, maxW) as string[];
+    doc.text(lines, marginX, y);
+    y += lines.length * 5.2 + 4;
+  });
+
+  const signY = Math.max(y + 10, 224);
+  const signX = 128;
+  doc.text(data.tempatTanggal || `Malausma, ${formatTanggalID(todayISO())}`, signX, signY);
+  doc.text('Yang menyatakan', signX, signY + 5.2);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Kepala Sekolah', signX, signY + 32);
+  if (data.namaKepalaSekolah.trim()) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.text(`(${data.namaKepalaSekolah.trim()})`, signX, signY + 37);
+  }
+
+  const slug = (data.namaSekolah || 'Sekolah').replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`Surat-Pernyataan-Sekolah-${slug}.pdf`);
+}
+
+export interface SuratPernyataanPosyanduData {
+  namaPosyandu: string;
+  desa: string;
+  kecamatanKabupaten: string;
+  namaKader: string;
+  noTelpKader: string;
+  alamatPosyandu: string;
+  balitaL: number;
+  balitaP: number;
+  bumilP: number;
+  busuiL: number;
+  busuiP: number;
+  statusKesediaan: 'bersedia' | 'tidak bersedia';
+  sppgTujuan: string;
+  tempatTanggal: string;
+}
+
+export function exportSuratPernyataanPosyanduPDF(
+  _profil: ProfilSppg,
+  data: SuratPernyataanPosyanduData
+) {
+  const doc: JsPdfWithAutoTable = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 24;
+
+  let y = 20;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(...INK_BLACK);
+  const titlePos = data.namaPosyandu.toUpperCase().startsWith('POSYANDU')
+    ? data.namaPosyandu.toUpperCase()
+    : `POSYANDU ${data.namaPosyandu.toUpperCase()}`;
+  doc.text(titlePos, pageWidth / 2, y, { align: 'center' });
+  y += 5;
+  doc.setFontSize(10.5);
+  doc.text(`DESA ${(data.desa || 'WERASARI').toUpperCase()}`, pageWidth / 2, y, { align: 'center' });
+  y += 4.8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(
+    (data.kecamatanKabupaten || 'KECAMATAN MALAUSMA KABUPATEN MAJALENGKA JAWA BARAT').toUpperCase(),
+    pageWidth / 2,
+    y,
+    { align: 'center' }
+  );
+
+  y += 3;
+  doc.setLineWidth(0.75);
+  doc.line(marginX, y, pageWidth - marginX, y);
+  doc.setLineWidth(0.25);
+  doc.line(marginX, y + 1.1, pageWidth - marginX, y + 1.1);
+
+  y += 8.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  const judul = 'SURAT PERNYATAAN';
+  doc.text(judul, pageWidth / 2, y, { align: 'center' });
+  const jW = doc.getTextWidth(judul);
+  doc.setLineWidth(0.4);
+  doc.line((pageWidth - jW) / 2, y + 1.2, (pageWidth + jW) / 2, y + 1.2);
+
+  y += 9;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.text('Yang bertanda tangan dibawah ini:', marginX, y);
+  y += 8;
+
+  const infoRows: [string, string][] = [
+    ['Nama lengkap PIC Kader', data.namaKader || ''],
+    ['No. Telepon PIC Kader', data.noTelpKader || ''],
+    ['Nama Posyandu', data.namaPosyandu || ''],
+    ['Alamat Posyandu', data.alamatPosyandu || ''],
+  ];
+  infoRows.forEach(([label, val]) => {
+    doc.text(label, marginX, y);
+    doc.text(`: ${val}`, marginX + 52, y, { maxWidth: pageWidth - marginX * 2 - 52 });
+    y += 7.5;
+  });
+
+  y += 5;
+  const rows: (string | number)[][] = [
+    ['Balita', data.balitaL || 0, data.balitaP || 0, (data.balitaL || 0) + (data.balitaP || 0)],
+    ['Bumil', '', data.bumilP || 0, data.bumilP || 0],
+    ['Busui', data.busuiL || 0, data.busuiP || 0, (data.busuiL || 0) + (data.busuiP || 0)],
+  ];
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX },
+    theme: 'grid',
+    head: [['Keterangan', 'Laki-laki', 'Perempuan', 'Jumlah']],
+    body: rows,
+    styles: {
+      fontSize: 10,
+      cellPadding: 2.3,
+      lineColor: INK_BLACK,
+      lineWidth: 0.3,
+      textColor: INK_BLACK,
+      fillColor: WHITE_BG,
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: WHITE_BG,
+      textColor: INK_BLACK,
+      fontStyle: 'normal',
+      halign: 'center',
+      lineColor: INK_BLACK,
+      lineWidth: 0.3,
+    },
+    columnStyles: {
+      0: { cellWidth: 62, halign: 'left' },
+      1: { cellWidth: 33, halign: 'center' },
+      2: { cellWidth: 33, halign: 'center' },
+      3: { cellWidth: 34, halign: 'center' },
+    },
+    didDrawCell(d) {
+      drawCellGridBorder(doc, d.cell);
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y + 32) + 10;
+  const maxW = pageWidth - marginX * 2;
+  const kesediaanTxt = data.statusKesediaan === 'bersedia' ? 'bersedia' : 'tidak bersedia';
+  const sppgDesc = data.sppgTujuan.trim() || 'Satuan Pelayanan Pemenuhan Gizi (SPPG) Majalengka, Malausma, Kramat Jaya';
+
+  const para1 = `        Dengan ini menyatakan bahwa (${kesediaanTxt}) menerima MBG yang disalurkan oleh ${sppgDesc}.`;
+  const para2 =
+    '        Seluruh data dan informasi yang disampaikan adalah benar lengkap dan dapat dipertanggung jawabkan apabila di kemudian hari terbukti data yang disampaikan tidak benar, maka kami bersedia menerima sanksi administratif sesuai ketentuan peraturan perundangan-undangan yang berlaku.';
+  const para3 =
+    '        Demikian Surat Pernyataan ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagaimana mestinya.';
+
+  [para1, para2, para3].forEach((p) => {
+    const lines = doc.splitTextToSize(p, maxW) as string[];
+    doc.text(lines, marginX, y);
+    y += lines.length * 5.2 + 4;
+  });
+
+  const signY = Math.max(y + 10, 224);
+  const signX = 128;
+  doc.text(data.tempatTanggal || `Malausma, ${formatTanggalID(todayISO())}`, signX, signY);
+  doc.text('Yang menyatakan', signX, signY + 5.2);
+  doc.setFont('helvetica', 'bold');
+  doc.text((data.namaKader || 'KADER POSYANDU').toUpperCase(), signX, signY + 32);
+
+  const slug = (data.namaPosyandu || 'Posyandu').replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`Surat-Pernyataan-Posyandu-${slug}.pdf`);
+}
+
+// =========================================================================
+// 8. DAFTAR KONTAK PIC SEKOLAH & POSYANDU (A4 PORTRAIT)
+// =========================================================================
+export function exportPicPDF(
+  profil: ProfilSppg,
+  picList: PicKontak[],
+  filterLabel?: string
+) {
+  const doc: JsPdfWithAutoTable = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const totalSekolah = picList.filter((p) => p.jenis === 'Sekolah').length;
+  const totalPosyandu = picList.filter((p) => p.jenis === 'Posyandu').length;
+
+  let y = addKopSurat(
+    doc,
+    profil,
+    'DAFTAR KONTAK PIC SEKOLAH & KADER POSYANDU',
+    `${filterLabel ? `${filterLabel}  ·  ` : ''}Total: ${picList.length} Kontak (${totalSekolah} Sekolah, ${totalPosyandu} Posyandu)`
+  );
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    theme: 'grid',
+    head: [['No', 'Nama PIC / Kader', 'Jabatan / Peran', 'Jenis', 'Sekolah / Posyandu', 'No. HP / WA', 'Alamat']],
+    body:
+      picList.length > 0
+        ? picList.map((p, i) => [
+            i + 1,
+            p.nama,
+            p.jabatan || '-',
+            p.jenis,
+            p.instansiNama,
+            p.noHp || '-',
+            p.alamat || '-',
+          ])
+        : [[{ content: 'Belum ada data PIC terdaftar.', colSpan: 7, styles: { halign: 'center' } }]],
+    styles: {
+      fontSize: 8.3,
+      cellPadding: 2.0,
+      lineColor: BORDER_TABLE,
+      lineWidth: 0.3,
+      textColor: INK_BLACK,
+      fillColor: WHITE_BG,
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: HEADER_BG,
+      textColor: INK_BLACK,
+      fontStyle: 'bold',
+      fontSize: 8.5,
+      halign: 'center',
+      lineColor: BORDER_TABLE,
+      lineWidth: 0.3,
+    },
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 33, fontStyle: 'bold' },
+      2: { cellWidth: 26 },
+      3: { cellWidth: 18, halign: 'center' },
+      4: { cellWidth: 36 },
+      5: { cellWidth: 25 },
+      6: { cellWidth: 35 },
+    },
+    didDrawCell(data) {
+      drawCellGridBorder(doc, data.cell);
+    },
+  });
+
+  addTandaTanganKepala(doc, profil, doc.lastAutoTable?.finalY ?? y + 30);
+  doc.save(`Daftar-PIC-SPPG-${todayISO()}.pdf`);
 }

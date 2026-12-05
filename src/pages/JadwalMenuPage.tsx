@@ -13,13 +13,25 @@ import {
   X,
 } from 'lucide-react';
 import { useSipkjStore } from '../store/useSipkjStore';
-import { JadwalMenuHarian } from '../types/sipkj';
+import {
+  JadwalMenuHarian,
+  KandunganGizi,
+  emptyKandunganGizi,
+} from '../types/sipkj';
 import { formatDesimal, formatTanggalID, todayISO } from '../utils/formatters';
 import {
   downloadTemplateMenuExcel,
   exportJadwalMenuExcel,
   parseJadwalMenuExcel,
 } from '../utils/excelHelper';
+
+const GIZI_FIELDS: { key: keyof KandunganGizi; label: string; unit: string }[] = [
+  { key: 'energiKkal', label: 'Energi', unit: 'kkal' },
+  { key: 'karbohidratGram', label: 'Karbohidrat', unit: 'gram' },
+  { key: 'proteinGram', label: 'Protein', unit: 'gram' },
+  { key: 'lemakGram', label: 'Lemak', unit: 'gram' },
+  { key: 'seratGram', label: 'Serat', unit: 'gram' },
+];
 
 export const JadwalMenuPage: React.FC = () => {
   const { db, upsertJadwalMenu, upsertManyJadwalMenu, deleteJadwalMenu } = useSipkjStore();
@@ -36,6 +48,9 @@ export const JadwalMenuPage: React.FC = () => {
     proteinNabati: '',
     sayur: '',
     buah: '',
+    giziKecil: emptyKandunganGizi(),
+    giziBesar: emptyKandunganGizi(),
+    bahanBahan: '',
     catatan: '',
   });
 
@@ -49,6 +64,9 @@ export const JadwalMenuPage: React.FC = () => {
       proteinNabati: '',
       sayur: '',
       buah: '',
+      giziKecil: emptyKandunganGizi(),
+      giziBesar: emptyKandunganGizi(),
+      bahanBahan: '',
       catatan: '',
     });
     setModalOpen(true);
@@ -64,9 +82,27 @@ export const JadwalMenuPage: React.FC = () => {
       proteinNabati: m.proteinNabati,
       sayur: m.sayur,
       buah: m.buah,
+      giziKecil: { ...emptyKandunganGizi(), ...(m.giziKecil || {}) },
+      giziBesar: { ...emptyKandunganGizi(), ...(m.giziBesar || {}) },
+      bahanBahan: m.bahanBahan || '',
       catatan: m.catatan,
     });
     setModalOpen(true);
+  };
+
+  const updateGizi = (
+    porsi: 'giziKecil' | 'giziBesar',
+    field: keyof KandunganGizi,
+    val: string
+  ) => {
+    const num = Math.max(0, Number(val) || 0);
+    setForm((prev) => ({
+      ...prev,
+      [porsi]: {
+        ...(prev[porsi] || emptyKandunganGizi()),
+        [field]: num,
+      },
+    }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -106,14 +142,14 @@ export const JadwalMenuPage: React.FC = () => {
   const sorted = [...db.jadwalMenu].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
 
   return (
-    <div className="space-y-5">
-      <div className="sipkj-card p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div className="space-y-5 min-w-0">
+      <div className="sipkj-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="font-display text-base font-bold text-[#0F172A]">
-            Jadwal & Siklus Menu Harian SPPG Kramatjaya
+            Jadwal & Siklus Menu Harian {db.profil.namaInstansi}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Upload langsung dari Excel, unduh template, atau input manual — terhubung dengan evaluasi limbah harian
+            Lengkap dengan kandungan gizi Porsi Kecil & Porsi Besar, daftar bahan-bahan, serta evaluasi limbah harian
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -184,27 +220,40 @@ export const JadwalMenuPage: React.FC = () => {
         ) : (
           sorted.map((menu, idx) => {
             const limbahHariIni = db.dataLimbah.find((l) => l.tanggal === menu.tanggal);
+            const allMenuItems = [
+              menu.karbohidrat,
+              menu.proteinHewani,
+              menu.proteinNabati,
+              menu.sayur,
+              menu.buah,
+            ]
+              .map((x) => (x || '').trim())
+              .filter((x) => x && x !== '-');
+
+            const giziKecil = menu.giziKecil || emptyKandunganGizi();
+            const giziBesar = menu.giziBesar || emptyKandunganGizi();
+
             return (
               <motion.div
                 key={menu.id}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: Math.min(idx * 0.04, 0.24) }}
-                className="sipkj-card p-5 space-y-4"
+                className="sipkj-card p-4 sm:p-5 space-y-4 min-w-0"
               >
                 <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-xs font-tabular text-slate-500">
                       {formatTanggalID(menu.tanggal)} · {menu.siklusHari}
                     </div>
-                    <h3 className="font-display text-sm font-bold text-[#0F172A] mt-0.5 flex items-center gap-2">
-                      <UtensilsCrossed className="w-4 h-4 text-[#1D4ED8]" />
-                      <span>
-                        {menu.karbohidrat} + {menu.proteinHewani}
+                    <h3 className="font-display text-sm font-bold text-[#0F172A] mt-0.5 flex items-start gap-2 leading-snug">
+                      <UtensilsCrossed className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+                      <span className="break-words">
+                        {allMenuItems.join(' + ') || '-'}
                       </span>
                     </h3>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEdit(menu)}
@@ -222,26 +271,70 @@ export const JadwalMenuPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                {/* Daftar Lengkap 5 Komponen Menu */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   <div>
                     <span className="text-slate-500">Karbohidrat: </span>
-                    <span className="font-semibold text-[#0F172A]">{menu.karbohidrat}</span>
+                    <span className="font-semibold text-[#0F172A]">{menu.karbohidrat || '-'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500">Protein Hewani: </span>
-                    <span className="font-semibold text-[#0F172A]">{menu.proteinHewani}</span>
+                    <span className="font-semibold text-[#0F172A]">{menu.proteinHewani || '-'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500">Protein Nabati: </span>
-                    <span className="font-semibold text-[#0F172A]">{menu.proteinNabati}</span>
+                    <span className="font-semibold text-[#0F172A]">{menu.proteinNabati || '-'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500">Sayuran: </span>
-                    <span className="font-semibold text-[#0F172A]">{menu.sayur}</span>
+                    <span className="font-semibold text-[#0F172A]">{menu.sayur || '-'}</span>
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <span className="text-slate-500">Buah-buahan: </span>
-                    <span className="font-semibold text-[#0F172A]">{menu.buah}</span>
+                    <span className="font-semibold text-[#0F172A]">{menu.buah || '-'}</span>
+                  </div>
+                </div>
+
+                {/* Bahan-bahan */}
+                <div className="rounded-xl border border-blue-100/80 bg-[#F8FAFF] px-3 py-2.5 text-xs">
+                  <div className="font-semibold text-[#0F296B] mb-0.5">Bahan-bahan:</div>
+                  <div className="text-slate-700 leading-relaxed break-words">
+                    {menu.bahanBahan?.trim() ? menu.bahanBahan : <span className="text-slate-400 italic">Belum diisi</span>}
+                  </div>
+                </div>
+
+                {/* Kandungan Gizi: Porsi Kecil vs Porsi Besar */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl border border-sky-200/80 bg-sky-50/50 p-3 space-y-1.5">
+                    <div className="font-bold text-sky-900">Kandungan Gizi — Porsi Kecil</div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-tabular text-[11px] text-slate-700">
+                      <span>Energi:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziKecil.energiKkal, 1)} kkal</span>
+                      <span>Karbohidrat:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziKecil.karbohidratGram, 1)} gram</span>
+                      <span>Protein:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziKecil.proteinGram, 1)} gram</span>
+                      <span>Lemak:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziKecil.lemakGram, 1)} gram</span>
+                      <span>Serat:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziKecil.seratGram, 1)} gram</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 space-y-1.5">
+                    <div className="font-bold text-[#0F296B]">Kandungan Gizi — Porsi Besar</div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-tabular text-[11px] text-slate-700">
+                      <span>Energi:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziBesar.energiKkal, 1)} kkal</span>
+                      <span>Karbohidrat:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziBesar.karbohidratGram, 1)} gram</span>
+                      <span>Protein:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziBesar.proteinGram, 1)} gram</span>
+                      <span>Lemak:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziBesar.lemakGram, 1)} gram</span>
+                      <span>Serat:</span>
+                      <span className="text-right font-semibold">{formatDesimal(giziBesar.seratGram, 1)} gram</span>
+                    </div>
                   </div>
                 </div>
 
@@ -252,7 +345,7 @@ export const JadwalMenuPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-slate-500">Evaluasi Limbah Tanggal Ini</span>
                   {limbahHariIni ? (
                     <span className="font-tabular font-semibold text-[#1D4ED8]">
@@ -274,7 +367,7 @@ export const JadwalMenuPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F296B]/45 backdrop-blur-xs">
           <form
             onSubmit={handleSubmit}
-            className="bg-white border border-blue-100 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+            className="bg-white border border-blue-100 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-display text-base font-bold text-[#0F172A]">
@@ -372,6 +465,67 @@ export const JadwalMenuPage: React.FC = () => {
                   className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
                 />
               </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Bahan-bahan Menu
+                </label>
+                <textarea
+                  rows={2}
+                  value={form.bahanBahan || ''}
+                  onChange={(e) => setForm({ ...form, bahanBahan: e.target.value })}
+                  placeholder="Contoh: Beras premium, daging ayam fillet, lengkuas, bawang putih, tempe kedelai, buncis, wortel, pisang ambon..."
+                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                />
+              </div>
+
+              {/* Kandungan Gizi Porsi Kecil & Porsi Besar */}
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
+                <div className="text-xs font-bold text-sky-900">
+                  Kandungan Gizi — Porsi Kecil
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {GIZI_FIELDS.map((g) => (
+                    <div key={`kecil-${g.key}`}>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        {g.label} ({g.unit})
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        value={form.giziKecil?.[g.key] ?? 0}
+                        onChange={(e) => updateGizi('giziKecil', g.key, e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs border border-sky-200 rounded-lg bg-white font-tabular"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
+                <div className="text-xs font-bold text-[#0F296B]">
+                  Kandungan Gizi — Porsi Besar
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {GIZI_FIELDS.map((g) => (
+                    <div key={`besar-${g.key}`}>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        {g.label} ({g.unit})
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        value={form.giziBesar?.[g.key] ?? 0}
+                        onChange={(e) => updateGizi('giziBesar', g.key, e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs border border-blue-200 rounded-lg bg-white font-tabular"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Catatan / Evaluasi

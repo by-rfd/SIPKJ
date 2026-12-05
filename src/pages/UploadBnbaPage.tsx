@@ -36,7 +36,15 @@ import { parseBnbaPdfFile } from '../utils/pdfBnbaParser';
 import { exportBnbaByInstansiPDF, exportBnbaListPDF } from '../utils/pdfGenerator';
 
 export const UploadBnbaPage: React.FC = () => {
-  const { db, addIndividu, addManyIndividu, updateIndividu, deleteIndividu } = useSipkjStore();
+  const {
+    db,
+    addIndividu,
+    addManyIndividu,
+    updateIndividu,
+    deleteIndividu,
+    deleteManyIndividu,
+    clearAllIndividu,
+  } = useSipkjStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // List filter & search state
@@ -45,6 +53,10 @@ export const UploadBnbaPage: React.FC = () => {
   const [filterPorsi, setFilterPorsi] = useState<'Semua' | JenisPorsi>('Semua');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
+
+  // Multi-select & inline confirmation
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Upload panel state
   const [showImportPanel, setShowImportPanel] = useState(false);
@@ -61,6 +73,8 @@ export const UploadBnbaPage: React.FC = () => {
     instansi: '',
     kategori: '',
     tanggalLahir: '',
+    usia: '',
+    hpht: '',
     usiaHpht: '',
     namaWali: '',
   });
@@ -138,13 +152,15 @@ export const UploadBnbaPage: React.FC = () => {
 
     return {
       nama: findCol([/^nama$/i, /^nama\s*lengkap/i, /^nama\s*ibu/i, /^nama\s*balita/i, /siswa/i, /penerima/i]) || cols[0] || '',
-      nikNisn: findCol([/nik/i, /nisn/i, /identitas/i]),
+      nikNisn: findCol([/nik/i, /nij/i, /nisn/i, /identitas/i]),
       alamat: findCol([/alamat/i, /dusun/i, /desa/i, /rt/i]),
       instansi: findCol([/sekolah/i, /posyandu/i, /instansi/i, /lembaga/i, /unit/i]),
       kategori: findCol([/sasaran/i, /jenjang/i, /kelas/i, /kategori/i, /kelompok/i]),
       tanggalLahir: findCol([/tanggal\s*lahir/i, /tgl\s*lahir/i]),
-      usiaHpht: findCol([/usia/i, /hpht/i, /haid/i]),
-      namaWali: findCol([/wali/i, /nama\s*anak/i, /nama\s*ibu\/wali/i]),
+      usia: findCol([/^usia$/i, /umur/i]),
+      hpht: findCol([/^hpht$/i, /hari\s*pertama\s*haid/i, /haid/i]),
+      usiaHpht: findCol([/usia\s*\/\s*hpht/i]),
+      namaWali: findCol([/wali/i, /nama\s*anak/i, /nama\s*ibu/i]),
     };
   };
 
@@ -339,8 +355,38 @@ export const UploadBnbaPage: React.FC = () => {
     );
   };
 
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const pagedIds = useMemo(() => pagedIndividu.map((i) => i.id), [pagedIndividu]);
+  const allPageSelected = pagedIds.length > 0 && pagedIds.every((id) => selectedSet.has(id));
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectPage = () => {
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pagedIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pagedIds])));
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    if (selectedIds.length === 0) return;
+    deleteManyIndividu(selectedIds);
+    setSelectedIds([]);
+  };
+
+  const handleClearAll = () => {
+    clearAllIndividu();
+    setSelectedIds([]);
+    setConfirmClearAll(false);
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* KPI Ringkas Data PM BNBA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <motion.div
@@ -421,6 +467,26 @@ export const UploadBnbaPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 whitespace-nowrap transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Seleksi ({selectedIds.length})</span>
+              </button>
+            )}
+            {db.individu.length > 0 && !confirmClearAll && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 whitespace-nowrap transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Semua</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownloadExcel}
@@ -465,6 +531,30 @@ export const UploadBnbaPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {confirmClearAll && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-rose-800">
+              Yakin hapus seluruh {formatAngka(db.individu.length)} data BNBA? Data yang dihapus tidak bisa dikembalikan.
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-3 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleClearAll}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+              >
+                Ya, Hapus Semua
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Search & Filter */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -595,15 +685,17 @@ export const UploadBnbaPage: React.FC = () => {
                       <span>Pemetaan Kolom ({formatAngka(rawRows.length)} baris terdeteksi)</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                       {[
                         { key: 'nama', label: 'Kolom Nama *' },
-                        { key: 'nikNisn', label: 'Kolom NIK / NISN' },
+                        { key: 'nikNisn', label: 'Kolom NIK / NIJ / NISN' },
                         { key: 'alamat', label: 'Kolom Alamat' },
                         { key: 'instansi', label: 'Kolom Sekolah / Posyandu' },
                         { key: 'kategori', label: 'Kolom Jenjang / Sasaran' },
                         { key: 'tanggalLahir', label: 'Kolom Tanggal Lahir' },
-                        { key: 'usiaHpht', label: 'Kolom Usia / HPHT' },
+                        { key: 'usia', label: 'Kolom Usia (Bumil)' },
+                        { key: 'hpht', label: 'Kolom HPHT (Bumil)' },
+                        { key: 'usiaHpht', label: 'Kolom Usia / HPHT (Gabungan)' },
                         { key: 'namaWali', label: 'Kolom Nama Anak / Ibu / Wali' },
                       ].map((field) => (
                         <div key={field.key}>
@@ -718,12 +810,23 @@ export const UploadBnbaPage: React.FC = () => {
       {/* Main Data PM (BNBA) Directory Cards — Tanpa Tabel di Tampilan Aplikasi */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 font-tabular px-1">
-          <div className="space-y-0.5">
-            <div>
-              Menampilkan <strong>{formatAngka(pagedIndividu.length)}</strong> dari{' '}
-              <strong>{formatAngka(filteredIndividu.length)}</strong> data penerima manfaat
-              {filteredIndividu.length !== db.individu.length &&
-                ` (total terdaftar ${formatAngka(db.individu.length)})`}
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span>
+                Menampilkan <strong>{formatAngka(pagedIndividu.length)}</strong> dari{' '}
+                <strong>{formatAngka(filteredIndividu.length)}</strong> data penerima manfaat
+                {filteredIndividu.length !== db.individu.length &&
+                  ` (total terdaftar ${formatAngka(db.individu.length)})`}
+              </span>
+              {pagedIndividu.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectPage}
+                  className="px-2.5 py-1 rounded-lg border border-blue-200 bg-[#EFF6FF] hover:bg-blue-100 text-[11px] font-semibold text-[#1D4ED8]"
+                >
+                  {allPageSelected ? 'Batal Pilih Halaman' : `Pilih Halaman Ini (${pagedIndividu.length})`}
+                </button>
+              )}
             </div>
             {selectedInstansiObj && (
               <div className="text-[11px] font-semibold text-[#1D4ED8]">
@@ -785,33 +888,45 @@ export const UploadBnbaPage: React.FC = () => {
                 .filter(Boolean)
                 .join(' · ');
 
+              const isSelected = selectedSet.has(ind.id);
               return (
                 <div
                   key={ind.id}
-                  className="sipkj-card p-4 flex flex-col justify-between gap-3 hover:border-blue-200 transition-colors"
+                  className={`sipkj-card p-4 flex flex-col justify-between gap-3 transition-colors ${
+                    isSelected ? 'border-blue-400 bg-blue-50/40' : 'hover:border-blue-200'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-[11px] text-slate-500">
-                        <span
-                          className={
-                            ind.jenisPorsi === 'Besar'
-                              ? 'text-[#1D4ED8] font-semibold'
-                              : 'text-emerald-700 font-semibold'
-                          }
-                        >
-                          Porsi {ind.jenisPorsi}
-                        </span>
-                        <span aria-hidden="true"> · </span>
-                        <span>{meta.label}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span>{meta.jenisInstansi}</span>
-                      </div>
-                      <h3 className="font-display text-sm font-bold text-[#0F172A] truncate">
-                        {nomorUrut}. {ind.nama}
-                      </h3>
-                      <div className="text-xs text-slate-600 font-tabular">
-                        NIK/NISN: <span className="text-slate-800">{ind.nikNisn || '-'}</span>
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectOne(ind.id)}
+                        aria-label={`Pilih ${ind.nama}`}
+                        className="mt-1 accent-[#1D4ED8] cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0 space-y-1 flex-1">
+                        <div className="text-[11px] text-slate-500">
+                          <span
+                            className={
+                              ind.jenisPorsi === 'Besar'
+                                ? 'text-[#1D4ED8] font-semibold'
+                                : 'text-emerald-700 font-semibold'
+                            }
+                          >
+                            Porsi {ind.jenisPorsi}
+                          </span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{meta.label}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{meta.jenisInstansi}</span>
+                        </div>
+                        <h3 className="font-display text-sm font-bold text-[#0F172A] truncate">
+                          {nomorUrut}. {ind.nama}
+                        </h3>
+                        <div className="text-xs text-slate-600 font-tabular">
+                          NIK/NIJ/NISN: <span className="text-slate-800">{ind.nikNisn || '-'}</span>
+                        </div>
                       </div>
                     </div>
 
@@ -826,7 +941,10 @@ export const UploadBnbaPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteIndividu(ind.id)}
+                        onClick={() => {
+                          deleteIndividu(ind.id);
+                          setSelectedIds((prev) => prev.filter((x) => x !== ind.id));
+                        }}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
                         title="Hapus"
                       >

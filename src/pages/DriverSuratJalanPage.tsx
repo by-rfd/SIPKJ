@@ -46,6 +46,7 @@ export const DriverSuratJalanPage: React.FC = () => {
     tanggal: string;
     driverId: string;
     jamBerangkat: string;
+    waktuBatasMakan: string;
     selectedInstansiIds: string[];
     catatan: string;
     status: StatusSuratJalan;
@@ -54,6 +55,7 @@ export const DriverSuratJalanPage: React.FC = () => {
     tanggal: todayISO(),
     driverId: db.drivers[0]?.id || '',
     jamBerangkat: '07:30',
+    waktuBatasMakan: db.profil.waktuBatasMakan || '11.30 WIB',
     selectedInstansiIds: db.drivers[0]?.instansiIds || [],
     catatan: '',
     status: 'Draft',
@@ -108,6 +110,7 @@ export const DriverSuratJalanPage: React.FC = () => {
       tanggal: tgl,
       driverId: firstDriver?.id || '',
       jamBerangkat: '07:30',
+      waktuBatasMakan: db.profil.waktuBatasMakan || '11.30 WIB',
       selectedInstansiIds: firstDriver?.instansiIds || [],
       catatan: '',
       status: 'Draft',
@@ -122,6 +125,7 @@ export const DriverSuratJalanPage: React.FC = () => {
       tanggal: sj.tanggal,
       driverId: sj.driverId,
       jamBerangkat: sj.jamBerangkat,
+      waktuBatasMakan: sj.waktuBatasMakan || db.profil.waktuBatasMakan || '11.30 WIB',
       selectedInstansiIds: sj.tujuanList.map((t) => t.instansiId),
       catatan: sj.catatan,
       status: sj.status,
@@ -143,9 +147,9 @@ export const DriverSuratJalanPage: React.FC = () => {
       .map((id) => {
         const inst = db.instansi.find((x) => x.id === id);
         if (!inst) return null;
-        const popToday = db.popRecords.find(
-          (p) => p.tanggal === sjForm.tanggal && p.instansiId === id
-        );
+        const popToday =
+          db.popRecords.find((p) => p.instansiId === id && p.tanggal === sjForm.tanggal) ||
+          db.popRecords.find((p) => p.instansiId === id);
         const calc = hitungPorsiDariRincian(inst.rincian);
         return {
           instansiId: inst.id,
@@ -178,6 +182,7 @@ export const DriverSuratJalanPage: React.FC = () => {
       driverNama: drv.nama,
       noPolisi: drv.noPolisi,
       jamBerangkat: sjForm.jamBerangkat,
+      waktuBatasMakan: sjForm.waktuBatasMakan.trim() || db.profil.waktuBatasMakan || '11.30 WIB',
       tujuanList: computedTujuanList,
       totalPorsiBesar: sjTotals.besar,
       totalPorsiKecil: sjTotals.kecil,
@@ -192,7 +197,7 @@ export const DriverSuratJalanPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Header Tabs + Download Data PM Driver */}
       <div className="sipkj-card p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 bg-[#EAF1FF] rounded-xl">
@@ -275,6 +280,10 @@ export const DriverSuratJalanPage: React.FC = () => {
                       <span>{formatTanggalID(sj.tanggal)}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-tabular">Berangkat {sj.jamBerangkat} WIB</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-tabular">
+                        Batas Makan {sj.waktuBatasMakan || db.profil.waktuBatasMakan || '11.30 WIB'}
+                      </span>
                     </div>
                     <h3 className="font-display text-sm font-bold text-slate-900 mt-1 flex items-center gap-2">
                       <Truck className="w-4 h-4 text-[#1D4ED8]" />
@@ -296,7 +305,9 @@ export const DriverSuratJalanPage: React.FC = () => {
                     </select>
                     <button
                       type="button"
-                      onClick={() => exportSuratJalanPDF(db.profil, sj, db.drivers, db.picList)}
+                      onClick={() =>
+                        exportSuratJalanPDF(db.profil, sj, db.drivers, db.picList, db.instansi)
+                      }
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl btn-blue-gradient text-xs font-semibold whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -711,7 +722,7 @@ export const DriverSuratJalanPage: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Jam Berangkat
@@ -721,6 +732,18 @@ export const DriverSuratJalanPage: React.FC = () => {
                     value={sjForm.jamBerangkat}
                     onChange={(e) => setSjForm({ ...sjForm, jamBerangkat: e.target.value })}
                     className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-mono-tabular"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Batas Makan
+                  </label>
+                  <input
+                    type="text"
+                    value={sjForm.waktuBatasMakan}
+                    onChange={(e) => setSjForm({ ...sjForm, waktuBatasMakan: e.target.value })}
+                    placeholder="11.30 WIB"
+                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
                   />
                 </div>
                 <div>
@@ -741,7 +764,7 @@ export const DriverSuratJalanPage: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-semibold text-slate-800">
                   Daftar Tujuan Pengiriman (Otomatis Ambil Data POP / Master)
                 </span>
@@ -753,9 +776,9 @@ export const DriverSuratJalanPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
                 {db.instansi.map((inst) => {
                   const checked = sjForm.selectedInstansiIds.includes(inst.id);
-                  const pop = db.popRecords.find(
-                    (p) => p.tanggal === sjForm.tanggal && p.instansiId === inst.id
-                  );
+                  const pop =
+                    db.popRecords.find((p) => p.instansiId === inst.id && p.tanggal === sjForm.tanggal) ||
+                    db.popRecords.find((p) => p.instansiId === inst.id);
                   const calc = hitungPorsiDariRincian(inst.rincian);
                   const besar = pop ? pop.porsiBesar : calc.porsiBesar;
                   const kecil = pop ? pop.porsiKecil : calc.porsiKecil;

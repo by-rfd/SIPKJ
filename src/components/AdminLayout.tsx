@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BarChart3,
-  ChevronDown,
   ChevronLeft,
   ClipboardCheck,
+  Cloud,
+  CloudOff,
   Copy,
   Check,
   ExternalLink,
@@ -13,17 +14,16 @@ import {
   FolderDown,
   Home,
   LayoutDashboard,
-  Lock,
   Menu,
   PackageCheck,
-  Plus,
   QrCode,
+  RefreshCw,
   Search,
   Settings,
   Trash2,
   Truck,
-  Unlock,
   UserCheck,
+  UserCircle2,
   Users,
   UtensilsCrossed,
   X,
@@ -36,6 +36,10 @@ interface AdminLayoutProps {
   activeMenu: AdminMenuKey;
   onSelectMenu: (key: AdminMenuKey) => void;
   onOpenVolunteerRoute: (route: '#/relawan/penerimaan-barang' | '#/relawan/limbah') => void;
+  moreSheetOpen?: boolean;
+  onMoreSheetOpenChange?: (open: boolean) => void;
+  qrModalOpen?: boolean;
+  onQrModalOpenChange?: (open: boolean) => void;
   children: React.ReactNode;
 }
 
@@ -94,30 +98,36 @@ const MENU_TITLE_MAP: Record<AdminMenuKey, string> = {
   pengaturan: 'Profil SPPG & Pengaturan',
 };
 
-function getSapaanWaktu(): string {
-  const jam = new Date().getHours();
-  if (jam >= 4 && jam < 11) return 'Selamat Pagi,';
-  if (jam >= 11 && jam < 15) return 'Selamat Siang,';
-  if (jam >= 15 && jam < 19) return 'Selamat Sore,';
-  return 'Selamat Malam,';
-}
-
 export const AdminLayout: React.FC<AdminLayoutProps> = ({
   activeMenu,
   onSelectMenu,
   onOpenVolunteerRoute,
+  moreSheetOpen: controlledMoreOpen,
+  onMoreSheetOpenChange,
+  qrModalOpen: controlledQrOpen,
+  onQrModalOpenChange,
   children,
 }) => {
-  const { db, supabaseSync, unlockSync, claimSyncPasscode } = useSipkjStore();
+  const { db, supabaseSync, pullFromSupabase, pushToSupabase } = useSipkjStore();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const [plusSheetOpen, setPlusSheetOpen] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [internalMoreOpen, setInternalMoreOpen] = useState(false);
+  const [internalQrOpen, setInternalQrOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [quickQuery, setQuickQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [quickPasscode, setQuickPasscode] = useState('');
-  const [quickAuthError, setQuickAuthError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const moreSheetOpen = controlledMoreOpen ?? internalMoreOpen;
+  const setMoreSheetOpen = (val: boolean) => {
+    setInternalMoreOpen(val);
+    onMoreSheetOpenChange?.(val);
+  };
+
+  const qrModalOpen = controlledQrOpen ?? internalQrOpen;
+  const setQrModalOpen = (val: boolean) => {
+    setInternalQrOpen(val);
+    onQrModalOpenChange?.(val);
+  };
 
   const baseUrl =
     typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
@@ -163,17 +173,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       {/* Brand Header */}
       <div className="relative z-10 px-5 pt-6 pb-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          {db.profil.logoDataUrl ? (
-            <img
-              src={db.profil.logoDataUrl}
-              alt="Logo"
-              className="w-10 h-10 rounded-full object-contain bg-white p-0.5 shrink-0 shadow-md"
-            />
-          ) : (
-            <div className="w-10 h-10 rounded-full bg-white text-[#1D4ED8] flex items-center justify-center font-display font-extrabold text-lg shrink-0 shadow-md">
-              S
-            </div>
-          )}
+          <img
+            src={db.profil.logoDataUrl || '/bgn-logo.svg'}
+            alt="Logo BGN"
+            className="w-10 h-10 rounded-full object-contain bg-white p-0.5 shrink-0 shadow-md"
+          />
           {!collapsed && (
             <div className="min-w-0">
               <div className="font-display font-bold text-lg tracking-tight text-white truncate leading-tight">
@@ -257,59 +261,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     .join('')
     .toUpperCase();
 
-  const plusActions: {
-    label: string;
-    desc: string;
-    menu: AdminMenuKey;
-    icon: React.ComponentType<{ className?: string }>;
-    tint: string;
-  }[] = [
-    {
-      label: 'Isi POP Hari Ini',
-      desc: 'Input porsi sekolah & posyandu',
-      menu: 'pop',
-      icon: ClipboardCheck,
-      tint: 'bg-blue-50 text-[#1D4ED8]',
-    },
-    {
-      label: 'Surat Jalan & Driver',
-      desc: 'Berita Acara & Data PM Driver',
-      menu: 'driver',
-      icon: Truck,
-      tint: 'bg-emerald-50 text-[#059669]',
-    },
-    {
-      label: 'Penerimaan Barang',
-      desc: 'Catat bahan baku & foto',
-      menu: 'penerimaan-barang',
-      icon: PackageCheck,
-      tint: 'bg-sky-50 text-[#0284C7]',
-    },
-    {
-      label: 'Input Data Limbah',
-      desc: 'Timbang 5 kategori limbah',
-      menu: 'limbah',
-      icon: Trash2,
-      tint: 'bg-amber-50 text-amber-600',
-    },
-    {
-      label: 'Data PM (BNBA)',
-      desc: 'Upload Excel / PDF atau tambah',
-      menu: 'bnba',
-      icon: FileSpreadsheet,
-      tint: 'bg-cyan-50 text-[#0891B2]',
-    },
-    {
-      label: 'Pembuatan Surat',
-      desc: 'Surat tugas & keterangan resmi',
-      menu: 'surat',
-      icon: FileText,
-      tint: 'bg-teal-50 text-[#0D9488]',
-    },
-  ];
-
   return (
-    <div className="min-h-screen flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
       {/* Desktop Sticky Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 sticky top-0 h-screen no-print transition-all duration-300 ${
@@ -320,38 +273,42 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       </aside>
 
       {/* Main Rounded Content Surface */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#F4F8FF] lg:rounded-l-[32px] lg:shadow-[-12px_0_32px_rgba(15,41,107,0.16)] min-h-screen">
-        {/* Mobile Sticky Top Header */}
-        <header className="lg:hidden sticky top-0 z-30 bg-[#F4F8FF]/95 backdrop-blur-md px-4 h-16 flex items-center justify-between gap-2 border-b border-blue-100/70 no-print">
+      <div className="flex-1 flex flex-col min-w-0 max-w-full bg-[#F4F8FF] lg:rounded-l-[32px] lg:shadow-[-12px_0_32px_rgba(15,41,107,0.16)] min-h-screen">
+        {/* Mobile Sticky Compact Header (< lg) */}
+        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-100/80 px-3.5 h-14 flex items-center justify-between gap-2 shadow-[0_2px_10px_rgba(15,41,107,0.04)] no-print">
           {activeMenu === 'dashboard' ? (
-            <button
-              type="button"
-              onClick={() => setMoreSheetOpen(true)}
-              className="min-w-0 text-left py-1 active:opacity-75 transition-opacity"
-            >
-              <div className="text-xs font-medium text-slate-500 leading-tight">
-                {getSapaanWaktu()}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={db.profil.logoDataUrl || '/bgn-logo.svg'}
+                alt="Logo BGN"
+                className="w-9 h-9 rounded-full object-contain bg-white border border-blue-100 p-0.5 shrink-0 shadow-xs"
+              />
+              <div className="min-w-0">
+                <div className="font-display text-[15px] font-bold text-[#0F172A] truncate leading-tight">
+                  SIPKJ
+                </div>
+                <p className="text-[10.5px] text-slate-500 truncate">
+                  {db.profil.namaInstansi} · ID {db.profil.idSppg || 'GGT329QB'}
+                </p>
               </div>
-              <div className="font-display text-base font-bold text-[#0F172A] flex items-center gap-1 leading-tight truncate">
-                <span className="truncate">{db.profil.namaInstansi}</span>
-                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-              </div>
-            </button>
+            </div>
           ) : (
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectMenu('dashboard')}
-                className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-[#0F172A] active:bg-blue-100/70"
+                className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded-xl text-[#0F172A] hover:bg-blue-50 active:scale-95 transition-all shrink-0"
                 aria-label="Kembali ke Beranda"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                <h1 className="font-display text-base font-bold text-[#0F172A] truncate leading-tight">
+                <h1 className="font-display text-[15px] font-bold text-[#0F172A] truncate leading-tight">
                   {MENU_TITLE_MAP[activeMenu]}
                 </h1>
-                <p className="text-[11px] text-slate-500 truncate">{db.profil.namaInstansi}</p>
+                <p className="text-[10.5px] text-slate-500 truncate">
+                  SIPKJ · {db.profil.namaInstansi}
+                </p>
               </div>
             </div>
           )}
@@ -360,27 +317,50 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
-              className="relative min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition-all"
+              className="relative min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#1D4ED8] hover:bg-blue-50 active:scale-95 transition-all"
               aria-label="Link & QR Code Relawan"
+              title="Link & QR Relawan"
             >
-              <QrCode className="w-5 h-5" />
+              <QrCode className="w-[18px] h-[18px]" />
               {volunteerCount > 0 && (
-                <span className="absolute top-2 right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#0284C7] text-white text-[9px] font-bold flex items-center justify-center font-tabular">
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#0284C7] text-white text-[9px] font-bold flex items-center justify-center font-tabular">
                   {volunteerCount}
                 </span>
               )}
             </button>
+
             <button
               type="button"
-              onClick={() => onSelectMenu('pengaturan')}
-              className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-all active:scale-95 ${
-                activeMenu === 'pengaturan'
-                  ? 'bg-blue-100 text-[#1D4ED8]'
-                  : 'text-slate-700 hover:bg-white'
-              }`}
-              aria-label="Pengaturan"
+              onClick={async () => {
+                if (supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked) {
+                  const res = await pullFromSupabase();
+                  setSyncNotice(res.message);
+                  setTimeout(() => setSyncNotice(null), 2600);
+                } else {
+                  onSelectMenu('pengaturan');
+                }
+              }}
+              title={
+                supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked
+                  ? 'Tarik data terbaru dari Cloud'
+                  : 'Pengaturan Sinkronisasi Cloud'
+              }
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#1D4ED8] hover:bg-blue-50 transition-all"
             >
-              <Settings className="w-5 h-5" />
+              {supabaseSync.configured && supabaseSync.tableReady && supabaseSync.unlocked ? (
+                <RefreshCw className={`w-[18px] h-[18px] ${supabaseSync.syncing ? 'animate-spin' : ''}`} />
+              ) : (
+                <CloudOff className="w-[18px] h-[18px] text-amber-600" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMoreSheetOpen(true)}
+              className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center text-[#0F172A] hover:bg-blue-50 active:scale-95 transition-all"
+              aria-label="Semua Menu SIPKJ"
+            >
+              <Menu className="w-5 h-5" />
             </button>
           </div>
         </header>
@@ -492,71 +472,71 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
         </header>
 
-        {/* Animated Page Container (extra pb-24 on mobile to clear fixed bottom bar) */}
-        <main className="flex-1 px-4 pt-3 pb-24 lg:p-8 max-w-[1480px] w-full mx-auto">
-          {supabaseSync.configured &&
-            supabaseSync.tableReady &&
-            supabaseSync.authRequired &&
-            !supabaseSync.unlocked && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setQuickAuthError(null);
-                  const res =
-                    supabaseSync.authMode === 'unclaimed'
-                      ? await claimSyncPasscode(quickPasscode)
-                      : await unlockSync(quickPasscode);
-                  if (!res.ok) {
-                    setQuickAuthError(res.message);
-                  } else {
-                    setQuickPasscode('');
-                  }
-                }}
-                className="mb-5 rounded-2xl border border-blue-200 bg-white/95 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 no-print"
+        {/* Animated Page Container (extra pb-28 on mobile to clear curved notched nav bar) */}
+        <main className="flex-1 min-w-0 max-w-full px-3.5 sm:px-5 pt-4 pb-28 lg:p-8 lg:max-w-[1480px] w-full mx-auto">
+          {syncNotice && (
+            <div className="mb-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between gap-2 no-print">
+              <span>{syncNotice}</span>
+              <button type="button" onClick={() => setSyncNotice(null)} className="text-emerald-700">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {!supabaseSync.configured && (
+            <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 no-print">
+              <div className="flex items-center gap-2 min-w-0">
+                <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="leading-snug">
+                  <strong>Mode Lokal:</strong> Data HP & komputer terpisah sampai Environment Variable Supabase diatur di Vercel.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectMenu('pengaturan')}
+                className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold text-[11px] shrink-0"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0F296B]">
-                      {supabaseSync.authMode === 'unclaimed'
-                        ? 'Buat Passcode Admin Cloud (Min. 6 Karakter)'
-                        : 'Sinkronisasi Cloud Terkunci'}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {quickAuthError ||
-                        (supabaseSync.authMode === 'unclaimed'
-                          ? 'Atur passcode pertama kali untuk mengaktifkan sinkronisasi Supabase.'
-                          : 'Masukkan passcode admin agar perubahan otomatis tersimpan ke Supabase.')}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="password"
-                    value={quickPasscode}
-                    onChange={(e) => setQuickPasscode(e.target.value)}
-                    placeholder={
-                      supabaseSync.authMode === 'unclaimed'
-                        ? 'Buat passcode baru...'
-                        : 'Passcode admin...'
-                    }
-                    className="w-44 px-3 py-1.5 text-xs border border-blue-200 rounded-xl bg-[#F4F8FF]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={supabaseSync.syncing}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl btn-blue-gradient text-xs font-semibold disabled:opacity-50"
-                  >
-                    <Unlock className="w-3.5 h-3.5" />
-                    <span>
-                      {supabaseSync.authMode === 'unclaimed' ? 'Aktifkan' : 'Buka'}
-                    </span>
-                  </button>
-                </div>
-              </form>
-            )}
+                Cek Status Cloud
+              </button>
+            </div>
+          )}
+
+          {supabaseSync.configured && supabaseSync.tableReady && (
+            <div className="mb-4 rounded-2xl border border-emerald-200/80 bg-white/90 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+              <div className="flex items-center gap-2 min-w-0 text-emerald-800">
+                <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate font-medium">
+                  Cloud Terhubung ({supabaseSync.workspaceId})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={supabaseSync.syncing}
+                  onClick={async () => {
+                    const res = await pullFromSupabase();
+                    setSyncNotice(res.message);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-50 text-[11px] font-semibold text-[#1D4ED8] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${supabaseSync.syncing ? 'animate-spin' : ''}`} />
+                  <span>Tarik Data</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={supabaseSync.syncing}
+                  onClick={async () => {
+                    const res = await pushToSupabase();
+                    setSyncNotice(res.message);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11px] font-semibold text-white disabled:opacity-50"
+                >
+                  <Cloud className="w-3 h-3" />
+                  <span>Kirim</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <AnimatePresence mode="wait">
             <motion.div
@@ -565,6 +545,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 max-w-full"
             >
               {children}
             </motion.div>
@@ -572,196 +553,138 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar with Raised Center + FAB */}
-      <nav
-        aria-label="Navigasi Utama Mobile"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-blue-100/90 shadow-[0_-6px_24px_rgba(15,41,107,0.08)] px-1 pb-[env(safe-area-inset-bottom)] no-print"
-      >
-        <div className="grid grid-cols-5 items-end h-16 max-w-lg mx-auto">
-          {/* 1. Beranda */}
-          <button
-            type="button"
-            onClick={() => onSelectMenu('dashboard')}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors whitespace-nowrap ${
-              activeMenu === 'dashboard'
-                ? 'text-[#1D4ED8] font-bold'
-                : 'text-slate-500 font-medium hover:text-[#0F172A]'
-            }`}
+      {/* Mobile Floating Curved-Notch Bottom Navigation Bar (5 Tabs) */}
+      {(() => {
+        const mobileTabs: {
+          id: string;
+          label: string;
+          icon: React.ComponentType<{ className?: string }>;
+          onClick: () => void;
+        }[] = [
+          {
+            id: 'beranda',
+            label: 'Beranda',
+            icon: Home,
+            onClick: () => onSelectMenu('dashboard'),
+          },
+          {
+            id: 'data-pm',
+            label: 'Data PM',
+            icon: Users,
+            onClick: () => onSelectMenu('penerima'),
+          },
+          {
+            id: 'isi-pop',
+            label: 'Isi POP',
+            icon: ClipboardCheck,
+            onClick: () => onSelectMenu('pop'),
+          },
+          {
+            id: 'laporan',
+            label: 'Laporan',
+            icon: FolderDown,
+            onClick: () => onSelectMenu('pusat-laporan'),
+          },
+          {
+            id: 'profil',
+            label: 'Profil',
+            icon: UserCircle2,
+            onClick: () => onSelectMenu('pengaturan'),
+          },
+        ];
+
+        const activeTabIdx =
+          activeMenu === 'dashboard'
+            ? 0
+            : activeMenu === 'penerima' || activeMenu === 'bnba'
+              ? 1
+              : activeMenu === 'pop' ||
+                  activeMenu === 'driver' ||
+                  activeMenu === 'penerimaan-barang' ||
+                  activeMenu === 'limbah' ||
+                  activeMenu === 'menu-harian'
+                ? 2
+                : activeMenu === 'pusat-laporan' ||
+                    activeMenu === 'surat' ||
+                    activeMenu === 'pic'
+                  ? 3
+                  : 4;
+
+        const ActiveIcon = mobileTabs[activeTabIdx].icon;
+
+        return (
+          <nav
+            aria-label="Navigasi Utama Mobile"
+            className="lg:hidden fixed bottom-2.5 left-3 right-3 z-40 max-w-lg mx-auto no-print"
+            style={{
+              filter: 'drop-shadow(0 8px 22px rgba(30, 41, 59, 0.14))',
+              paddingBottom: 'env(safe-area-inset-bottom)',
+            }}
           >
-            {activeMenu === 'dashboard' && (
-              <motion.span
-                layoutId="mobileNavBar"
-                className="absolute top-0 w-8 h-1 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#0284C7]"
-              />
-            )}
-            <Home className="w-5 h-5" />
-            <span>Beranda</span>
-          </button>
-
-          {/* 2. Data PM */}
-          <button
-            type="button"
-            onClick={() => onSelectMenu('penerima')}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors whitespace-nowrap ${
-              activeMenu === 'penerima' || activeMenu === 'bnba'
-                ? 'text-[#1D4ED8] font-bold'
-                : 'text-slate-500 font-medium hover:text-[#0F172A]'
-            }`}
-          >
-            {(activeMenu === 'penerima' || activeMenu === 'bnba') && (
-              <motion.span
-                layoutId="mobileNavBar"
-                className="absolute top-0 w-8 h-1 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#0284C7]"
-              />
-            )}
-            <Users className="w-5 h-5" />
-            <span>Data PM</span>
-          </button>
-
-          {/* 3. Center Raised + FAB */}
-          <div className="flex flex-col items-center justify-end pb-2">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.9 }}
-              whileHover={{ scale: 1.05 }}
-              onClick={() => setPlusSheetOpen(true)}
-              aria-label="Menu Aksi Cepat Input"
-              className="w-13 h-13 -mt-6 rounded-full bg-gradient-to-br from-[#2563EB] via-[#1D4ED8] to-[#0284C7] text-white shadow-[0_10px_24px_rgba(29,78,216,0.42)] ring-4 ring-white flex items-center justify-center"
-            >
-              <Plus className="w-6 h-6 stroke-[2.5]" />
-            </motion.button>
-          </div>
-
-          {/* 4. Laporan */}
-          <button
-            type="button"
-            onClick={() => onSelectMenu('pusat-laporan')}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors whitespace-nowrap ${
-              activeMenu === 'pusat-laporan'
-                ? 'text-[#1D4ED8] font-bold'
-                : 'text-slate-500 font-medium hover:text-[#0F172A]'
-            }`}
-          >
-            {activeMenu === 'pusat-laporan' && (
-              <motion.span
-                layoutId="mobileNavBar"
-                className="absolute top-0 w-8 h-1 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#0284C7]"
-              />
-            )}
-            <FolderDown className="w-5 h-5" />
-            <span>Laporan</span>
-          </button>
-
-          {/* 5. Lainnya */}
-          <button
-            type="button"
-            onClick={() => setMoreSheetOpen(true)}
-            className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors whitespace-nowrap ${
-              moreSheetOpen
-                ? 'text-[#1D4ED8] font-bold'
-                : 'text-slate-500 font-medium hover:text-[#0F172A]'
-            }`}
-          >
-            <Menu className="w-5 h-5" />
-            <span>Lainnya</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* Bottom Sheet: Aksi Cepat (+) */}
-      <AnimatePresence>
-        {plusSheetOpen && (
-          <div className="lg:hidden fixed inset-0 z-50 flex items-end justify-center no-print">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setPlusSheetOpen(false)}
-              className="fixed inset-0 bg-[#0F296B]/45 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 310 }}
-              className="relative z-10 w-full max-w-lg bg-white rounded-t-[28px] px-5 pt-3 pb-7 shadow-2xl max-h-[82vh] overflow-y-auto"
-            >
-              <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-3" />
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-display text-base font-bold text-[#0F172A]">
-                    Aksi Cepat Input SIPKJ
-                  </h3>
-                  <p className="text-xs text-slate-500">Pilih formulir atau dokumen yang ingin dibuat</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPlusSheetOpen(false)}
-                  className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100"
+            <div className="relative h-[64px]">
+              {/* Sliding SVG Concave Notch Surface */}
+              <div className="absolute inset-0 flex rounded-[22px] overflow-hidden pointer-events-none">
+                <div
+                  className="h-full bg-white transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{ width: `max(0px, calc(${activeTabIdx * 20 + 10}% - 35px))` }}
+                />
+                <svg
+                  width="70"
+                  height="64"
+                  viewBox="0 0 70 64"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="shrink-0 h-full block"
+                  aria-hidden="true"
                 >
-                  <X className="w-5 h-5" />
-                </button>
+                  <path
+                    d="M0 0H3C8 0 10.5 3.5 12 9.5C15 21.5 23.5 28.5 35 28.5C46.5 28.5 55 21.5 58 9.5C59.5 3.5 62 0 67 0H70V64H0V0Z"
+                    fill="#FFFFFF"
+                  />
+                </svg>
+                <div className="flex-1 min-w-0 h-full bg-white" />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {plusActions.map((act) => {
-                  const Icon = act.icon;
+              {/* Floating Circular Active Bubble */}
+              <div
+                className="pointer-events-none absolute -top-[19px] w-[44px] h-[44px] rounded-full bg-white border-[2.5px] border-[#4338CA] shadow-[0_6px_16px_rgba(67,56,202,0.28)] flex items-center justify-center z-20 transition-[left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ left: `calc(${activeTabIdx * 20 + 10}% - 22px)` }}
+              >
+                <ActiveIcon className="w-5 h-5 text-[#4338CA] stroke-[2.2] fill-[#4338CA]/15" />
+              </div>
+
+              {/* 5 Interactive Tab Destinations */}
+              <div className="relative z-10 grid grid-cols-5 h-full">
+                {mobileTabs.map((tab, idx) => {
+                  const Icon = tab.icon;
+                  const isActive = idx === activeTabIdx;
                   return (
                     <button
-                      key={act.menu}
+                      key={tab.id}
                       type="button"
-                      onClick={() => {
-                        setPlusSheetOpen(false);
-                        onSelectMenu(act.menu);
-                      }}
-                      className="min-h-[68px] p-3 rounded-2xl border border-blue-100/80 bg-[#F4F8FF] hover:bg-blue-50 text-left flex items-start gap-2.5 active:scale-[0.98] transition-all"
+                      onClick={tab.onClick}
+                      className="min-h-[56px] flex flex-col items-center justify-end pb-2.5 gap-1 whitespace-nowrap focus:outline-none active:scale-95 transition-transform"
                     >
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${act.tint}`}
+                      {isActive ? (
+                        <span className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <Icon className="w-5 h-5 text-slate-500 stroke-[1.75]" />
+                      )}
+                      <span
+                        className={`text-[10.5px] leading-none transition-colors ${
+                          isActive ? 'font-bold text-[#0F172A]' : 'font-medium text-slate-500'
+                        }`}
                       >
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#0F172A] leading-tight">
-                          {act.label}
-                        </div>
-                        <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                          {act.desc}
-                        </div>
-                      </div>
+                        {tab.label}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlusSheetOpen(false);
-                    onOpenVolunteerRoute('#/relawan/penerimaan-barang');
-                  }}
-                  className="min-h-[44px] px-3 rounded-xl border border-blue-200 bg-white text-xs font-semibold text-[#1D4ED8] flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Relawan Barang</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlusSheetOpen(false);
-                    onOpenVolunteerRoute('#/relawan/limbah');
-                  }}
-                  className="min-h-[44px] px-3 rounded-xl border border-emerald-200 bg-white text-xs font-semibold text-[#059669] flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Relawan Limbah</span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </div>
+          </nav>
+        );
+      })()}
 
       {/* Bottom Sheet: Semua Menu (Lainnya) */}
       <AnimatePresence>

@@ -61,7 +61,7 @@ export const PenerimaanBarangPage: React.FC<PenerimaanBarangPageProps> = ({ onOp
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Form Input */}
       <form
         onSubmit={handleSubmit}
