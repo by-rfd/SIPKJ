@@ -30,6 +30,8 @@ export const INITIAL_SEED_DATA: SipkjDatabase = {
     nipKepala: 'GGT329QB',
     pengawasKeuangan: 'Resi Riani',
     waktuBatasMakan: '11.30 WIB',
+    waktuBatasMakanSekolah: '11.30 WIB',
+    waktuBatasMakanPosyandu: '12.00 WIB',
     logoDataUrl: '',
     logoKananDataUrl: '',
     pinRelawanEnabled: false,

@@ -401,13 +401,31 @@ export const PengaturanPage: React.FC<PengaturanPageProps> = ({ onOpenVolunteer 
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Waktu Batas Makan Default (Surat Jalan)
+                Waktu Batas Makan Sekolah (Surat Jalan)
               </label>
               <input
                 type="text"
-                value={form.waktuBatasMakan || ''}
-                onChange={(e) => setForm({ ...form, waktuBatasMakan: e.target.value })}
+                value={form.waktuBatasMakanSekolah || form.waktuBatasMakan || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    waktuBatasMakanSekolah: e.target.value,
+                    waktuBatasMakan: e.target.value,
+                  })
+                }
                 placeholder="Misal: 11.30 WIB"
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-tabular"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Waktu Batas Makan Posyandu (Surat Jalan)
+              </label>
+              <input
+                type="text"
+                value={form.waktuBatasMakanPosyandu || ''}
+                onChange={(e) => setForm({ ...form, waktuBatasMakanPosyandu: e.target.value })}
+                placeholder="Misal: 12.00 WIB"
                 className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl font-tabular"
               />
             </div>

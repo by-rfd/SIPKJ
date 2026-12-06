@@ -46,7 +46,8 @@ export const DriverSuratJalanPage: React.FC = () => {
     tanggal: string;
     driverId: string;
     jamBerangkat: string;
-    waktuBatasMakan: string;
+    waktuBatasMakanSekolah: string;
+    waktuBatasMakanPosyandu: string;
     selectedInstansiIds: string[];
     catatan: string;
     status: StatusSuratJalan;
@@ -55,7 +56,10 @@ export const DriverSuratJalanPage: React.FC = () => {
     tanggal: todayISO(),
     driverId: db.drivers[0]?.id || '',
     jamBerangkat: '07:30',
-    waktuBatasMakan: db.profil.waktuBatasMakan || '11.30 WIB',
+    waktuBatasMakanSekolah:
+      db.profil.waktuBatasMakanSekolah || db.profil.waktuBatasMakan || '11.30 WIB',
+    waktuBatasMakanPosyandu:
+      db.profil.waktuBatasMakanPosyandu || db.profil.waktuBatasMakan || '12.00 WIB',
     selectedInstansiIds: db.drivers[0]?.instansiIds || [],
     catatan: '',
     status: 'Draft',
@@ -110,7 +114,10 @@ export const DriverSuratJalanPage: React.FC = () => {
       tanggal: tgl,
       driverId: firstDriver?.id || '',
       jamBerangkat: '07:30',
-      waktuBatasMakan: db.profil.waktuBatasMakan || '11.30 WIB',
+      waktuBatasMakanSekolah:
+        db.profil.waktuBatasMakanSekolah || db.profil.waktuBatasMakan || '11.30 WIB',
+      waktuBatasMakanPosyandu:
+        db.profil.waktuBatasMakanPosyandu || db.profil.waktuBatasMakan || '12.00 WIB',
       selectedInstansiIds: firstDriver?.instansiIds || [],
       catatan: '',
       status: 'Draft',
@@ -125,7 +132,18 @@ export const DriverSuratJalanPage: React.FC = () => {
       tanggal: sj.tanggal,
       driverId: sj.driverId,
       jamBerangkat: sj.jamBerangkat,
-      waktuBatasMakan: sj.waktuBatasMakan || db.profil.waktuBatasMakan || '11.30 WIB',
+      waktuBatasMakanSekolah:
+        sj.waktuBatasMakanSekolah ||
+        sj.waktuBatasMakan ||
+        db.profil.waktuBatasMakanSekolah ||
+        db.profil.waktuBatasMakan ||
+        '11.30 WIB',
+      waktuBatasMakanPosyandu:
+        sj.waktuBatasMakanPosyandu ||
+        db.profil.waktuBatasMakanPosyandu ||
+        sj.waktuBatasMakan ||
+        db.profil.waktuBatasMakan ||
+        '12.00 WIB',
       selectedInstansiIds: sj.tujuanList.map((t) => t.instansiId),
       catatan: sj.catatan,
       status: sj.status,
@@ -182,7 +200,21 @@ export const DriverSuratJalanPage: React.FC = () => {
       driverNama: drv.nama,
       noPolisi: drv.noPolisi,
       jamBerangkat: sjForm.jamBerangkat,
-      waktuBatasMakan: sjForm.waktuBatasMakan.trim() || db.profil.waktuBatasMakan || '11.30 WIB',
+      waktuBatasMakan:
+        sjForm.waktuBatasMakanSekolah.trim() ||
+        db.profil.waktuBatasMakanSekolah ||
+        db.profil.waktuBatasMakan ||
+        '11.30 WIB',
+      waktuBatasMakanSekolah:
+        sjForm.waktuBatasMakanSekolah.trim() ||
+        db.profil.waktuBatasMakanSekolah ||
+        db.profil.waktuBatasMakan ||
+        '11.30 WIB',
+      waktuBatasMakanPosyandu:
+        sjForm.waktuBatasMakanPosyandu.trim() ||
+        db.profil.waktuBatasMakanPosyandu ||
+        db.profil.waktuBatasMakan ||
+        '12.00 WIB',
       tujuanList: computedTujuanList,
       totalPorsiBesar: sjTotals.besar,
       totalPorsiKecil: sjTotals.kecil,
@@ -282,7 +314,27 @@ export const DriverSuratJalanPage: React.FC = () => {
                       <span className="font-tabular">Berangkat {sj.jamBerangkat} WIB</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-tabular">
-                        Batas Makan {sj.waktuBatasMakan || db.profil.waktuBatasMakan || '11.30 WIB'}
+                        {(() => {
+                          const hasSekolah = sj.tujuanList.some((t) => t.jenis === 'Sekolah');
+                          const hasPosyandu = sj.tujuanList.some((t) => t.jenis === 'Posyandu');
+                          const jamSekolah =
+                            sj.waktuBatasMakanSekolah ||
+                            sj.waktuBatasMakan ||
+                            db.profil.waktuBatasMakanSekolah ||
+                            db.profil.waktuBatasMakan ||
+                            '11.30 WIB';
+                          const jamPosyandu =
+                            sj.waktuBatasMakanPosyandu ||
+                            db.profil.waktuBatasMakanPosyandu ||
+                            sj.waktuBatasMakan ||
+                            db.profil.waktuBatasMakan ||
+                            '12.00 WIB';
+                          if (hasSekolah && hasPosyandu) {
+                            return `Batas Makan Sekolah ${jamSekolah} · Posyandu ${jamPosyandu}`;
+                          }
+                          if (hasPosyandu) return `Batas Makan Posyandu ${jamPosyandu}`;
+                          return `Batas Makan Sekolah ${jamSekolah}`;
+                        })()}
                       </span>
                     </div>
                     <h3 className="font-display text-sm font-bold text-slate-900 mt-1 flex items-center gap-2">
@@ -722,7 +774,7 @@ export const DriverSuratJalanPage: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Jam Berangkat
@@ -732,18 +784,6 @@ export const DriverSuratJalanPage: React.FC = () => {
                     value={sjForm.jamBerangkat}
                     onChange={(e) => setSjForm({ ...sjForm, jamBerangkat: e.target.value })}
                     className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-mono-tabular"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Batas Makan
-                  </label>
-                  <input
-                    type="text"
-                    value={sjForm.waktuBatasMakan}
-                    onChange={(e) => setSjForm({ ...sjForm, waktuBatasMakan: e.target.value })}
-                    placeholder="11.30 WIB"
-                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
                   />
                 </div>
                 <div>
@@ -759,6 +799,34 @@ export const DriverSuratJalanPage: React.FC = () => {
                     <option value="Dikirim">Dikirim</option>
                     <option value="Selesai">Selesai</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Batas Makan Sekolah
+                  </label>
+                  <input
+                    type="text"
+                    value={sjForm.waktuBatasMakanSekolah}
+                    onChange={(e) =>
+                      setSjForm({ ...sjForm, waktuBatasMakanSekolah: e.target.value })
+                    }
+                    placeholder="11.30 WIB"
+                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Batas Makan Posyandu
+                  </label>
+                  <input
+                    type="text"
+                    value={sjForm.waktuBatasMakanPosyandu}
+                    onChange={(e) =>
+                      setSjForm({ ...sjForm, waktuBatasMakanPosyandu: e.target.value })
+                    }
+                    placeholder="12.00 WIB"
+                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                  />
                 </div>
               </div>
             </div>

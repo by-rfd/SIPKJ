@@ -17,10 +17,12 @@ import {
 } from 'lucide-react';
 import { useSipkjStore } from '../store/useSipkjStore';
 import {
+  JenisInstansi,
   JenisPorsi,
   KATEGORI_SASARAN_LIST,
   KategoriSasaran,
   PenerimaIndividu,
+  getJenisInstansiByKategori,
   getKategoriMeta,
   getPorsiByKategori,
 } from '../types/sipkj';
@@ -110,6 +112,7 @@ export const UploadBnbaPage: React.FC = () => {
   // Manual CRUD modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PenerimaIndividu | null>(null);
+  const [formJenisUnit, setFormJenisUnit] = useState<JenisInstansi>('Sekolah');
   const [form, setForm] = useState({
     nama: '',
     nikNisn: '',
@@ -402,16 +405,64 @@ export const UploadBnbaPage: React.FC = () => {
     setShowImportPanel(false);
   };
 
+  const selectedInstansiObj = useMemo(() => {
+    if (filterInstansi === 'Semua') return undefined;
+    return db.instansi.find(
+      (ins) => ins.nama.trim().toLowerCase() === filterInstansi.trim().toLowerCase()
+    );
+  }, [db.instansi, filterInstansi]);
+
+  const sekolahInstansiList = useMemo(
+    () => db.instansi.filter((i) => i.jenis === 'Sekolah'),
+    [db.instansi]
+  );
+  const posyanduInstansiList = useMemo(
+    () => db.instansi.filter((i) => i.jenis === 'Posyandu'),
+    [db.instansi]
+  );
+
+  const handleSwitchFormJenisUnit = (nextJenis: JenisInstansi) => {
+    setFormJenisUnit(nextJenis);
+    const matchingUnits = nextJenis === 'Posyandu' ? posyanduInstansiList : sekolahInstansiList;
+    const currentValid = matchingUnits.find((u) => u.id === form.instansiId);
+    const nextUnit = currentValid || matchingUnits[0];
+    const currentKatValid = getJenisInstansiByKategori(form.kategori) === nextJenis;
+    const defaultKat: KategoriSasaran =
+      nextJenis === 'Posyandu'
+        ? 'BALITA'
+        : nextUnit?.nama.toUpperCase().includes('TK') || nextUnit?.nama.toUpperCase().includes('PAUD')
+          ? 'TK'
+          : 'SD_1_3';
+
+    setForm((prev) => ({
+      ...prev,
+      instansiId: nextUnit?.id || '',
+      namaInstansi: nextUnit?.nama || '',
+      kategori: currentKatValid ? prev.kategori : defaultKat,
+    }));
+  };
+
   const openNew = () => {
     setEditing(null);
-    const first = db.instansi[0];
+    const preferredJenis: JenisInstansi = selectedInstansiObj?.jenis || 'Sekolah';
+    const pool = preferredJenis === 'Posyandu' ? posyanduInstansiList : sekolahInstansiList;
+    const first = selectedInstansiObj || pool[0] || db.instansi[0];
+    const initialJenis: JenisInstansi = first?.jenis || preferredJenis;
+    const initialKat: KategoriSasaran =
+      initialJenis === 'Posyandu'
+        ? 'BALITA'
+        : first?.nama.toUpperCase().includes('TK') || first?.nama.toUpperCase().includes('PAUD')
+          ? 'TK'
+          : 'SD_1_3';
+
+    setFormJenisUnit(initialJenis);
     setForm({
       nama: '',
       nikNisn: '',
       alamat: '',
       instansiId: first?.id || '',
       namaInstansi: first?.nama || '',
-      kategori: 'SD_1_3',
+      kategori: initialKat,
       tanggalLahir: '',
       usia: '',
       hpht: '',
@@ -422,6 +473,7 @@ export const UploadBnbaPage: React.FC = () => {
 
   const openEdit = (ind: PenerimaIndividu) => {
     setEditing(ind);
+    setFormJenisUnit(getJenisInstansiByKategori(ind.kategori));
     setForm({
       nama: ind.nama,
       nikNisn: ind.nikNisn,
@@ -441,21 +493,44 @@ export const UploadBnbaPage: React.FC = () => {
     e.preventDefault();
     if (!form.nama.trim()) return;
     const matched = db.instansi.find((x) => x.id === form.instansiId);
-    const namaInstansi = matched ? matched.nama : form.namaInstansi || 'Umum';
+    const namaInstansi = matched
+      ? matched.nama
+      : form.namaInstansi.trim() || (formJenisUnit === 'Posyandu' ? 'Posyandu Umum' : 'Sekolah Umum');
     const jenisPorsi = getPorsiByKategori(form.kategori);
-    const extra = {
-      tanggalLahir: form.tanggalLahir.trim() || undefined,
-      usia: form.usia.trim() || undefined,
-      hpht: form.hpht.trim() || undefined,
-      namaWali: form.namaWali.trim() || undefined,
-    };
+
+    const isBumil = form.kategori === 'BUMIL';
+    const isBusui = form.kategori === 'BUSUI';
+    const isBalita = form.kategori === 'BALITA';
+    const isPosyandu3B = isBumil || isBusui || isBalita;
+
+    const cleanAlamat = isPosyandu3B ? '' : form.alamat.trim();
+    const extra = isBumil
+      ? {
+          tanggalLahir: undefined,
+          usia: form.usia.trim() || undefined,
+          hpht: form.hpht.trim() || undefined,
+          namaWali: undefined,
+        }
+      : isBusui || isBalita
+        ? {
+            tanggalLahir: form.tanggalLahir.trim() || undefined,
+            usia: undefined,
+            hpht: undefined,
+            namaWali: form.namaWali.trim() || undefined,
+          }
+        : {
+            tanggalLahir: form.tanggalLahir.trim() || undefined,
+            usia: undefined,
+            hpht: undefined,
+            namaWali: form.namaWali.trim() || undefined,
+          };
 
     if (editing) {
       updateIndividu({
         ...editing,
         nama: form.nama.trim(),
         nikNisn: form.nikNisn.trim(),
-        alamat: form.alamat.trim(),
+        alamat: cleanAlamat,
         instansiId: form.instansiId,
         namaInstansi,
         kategori: form.kategori,
@@ -466,7 +541,7 @@ export const UploadBnbaPage: React.FC = () => {
       addIndividu({
         nama: form.nama.trim(),
         nikNisn: form.nikNisn.trim(),
-        alamat: form.alamat.trim(),
+        alamat: cleanAlamat,
         instansiId: form.instansiId,
         namaInstansi,
         kategori: form.kategori,
@@ -476,13 +551,6 @@ export const UploadBnbaPage: React.FC = () => {
     }
     setModalOpen(false);
   };
-
-  const selectedInstansiObj = useMemo(() => {
-    if (filterInstansi === 'Semua') return undefined;
-    return db.instansi.find(
-      (ins) => ins.nama.trim().toLowerCase() === filterInstansi.trim().toLowerCase()
-    );
-  }, [db.instansi, filterInstansi]);
 
   const handleDownloadPdf = () => {
     if (selectedInstansiObj) {
@@ -683,7 +751,7 @@ export const UploadBnbaPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-blue-gradient text-xs font-semibold whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Tambah PM</span>
+              <span>Tambah Data Satuan</span>
             </button>
           </div>
         </div>
@@ -1397,7 +1465,7 @@ export const UploadBnbaPage: React.FC = () => {
         {filteredIndividu.length === 0 ? (
           <div className="sipkj-card p-10 text-center space-y-3">
             <p className="text-sm font-medium text-slate-600">
-              Belum ada data penerima manfaat BNBA yang cocok. Klik "Tambah PM" atau "Upload Excel / PDF".
+              Belum ada data penerima manfaat BNBA yang cocok. Klik "Tambah Data Satuan" atau "Upload Excel / PDF".
             </p>
             <button
               type="button"
@@ -1405,7 +1473,7 @@ export const UploadBnbaPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-blue-gradient text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Tambah PM Baru</span>
+              <span>Tambah Data Satuan</span>
             </button>
           </div>
         ) : (
@@ -1550,7 +1618,7 @@ export const UploadBnbaPage: React.FC = () => {
         )}
       </div>
 
-      {/* Modal Tambah / Edit PM Manual */}
+      {/* Modal Tambah Data Satuan / Edit PM Manual */}
       <AnimatePresence>
         {modalOpen && (
           <motion.div
@@ -1565,164 +1633,364 @@ export const UploadBnbaPage: React.FC = () => {
               exit={{ opacity: 0, scale: 0.94, y: 12 }}
               transition={{ type: 'spring', stiffness: 320, damping: 26 }}
               onSubmit={handleSaveManual}
-              className="bg-white border border-blue-100 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl will-change-transform"
+              className="bg-white border border-blue-100 rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl will-change-transform"
             >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">
-                {editing ? 'Edit Data Penerima Manfaat' : 'Tambah Data PM (BNBA)'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#0F172A]">
+                    {editing ? 'Edit Data Penerima Manfaat' : 'Tambah Data Satuan (BNBA)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Pilih Sekolah atau Posyandu agar isian formulir menyesuaikan otomatis
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Nama Lengkap
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.nama}
-                  onChange={(e) => setForm({ ...form, nama: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
-                />
+              {/* Pilihan Jenis Unit: Sekolah vs Posyandu */}
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#EAF1FF]">
+                {(['Sekolah', 'Posyandu'] as JenisInstansi[]).map((unit) => {
+                  const active = formJenisUnit === unit;
+                  return (
+                    <button
+                      key={unit}
+                      type="button"
+                      onClick={() => handleSwitchFormJenisUnit(unit)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+                        active
+                          ? 'bg-white text-[#1D4ED8] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {unit === 'Sekolah' ? 'Data Sekolah' : 'Data Posyandu (3B)'}
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  NIK / NISN (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={form.nikNisn}
-                  onChange={(e) => setForm({ ...form, nikNisn: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Sekolah / Posyandu
-                </label>
-                <select
-                  value={form.instansiId}
-                  onChange={(e) => setForm({ ...form, instansiId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl bg-white"
-                >
-                  {db.instansi.map((inst) => (
-                    <option key={inst.id} value={inst.id}>
-                      {inst.nama} ({inst.jenis})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Kelompok Sasaran
-                </label>
-                <select
-                  value={form.kategori}
-                  onChange={(e) =>
-                    setForm({ ...form, kategori: e.target.value as KategoriSasaran })
-                  }
-                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl bg-white"
-                >
-                  {KATEGORI_SASARAN_LIST.map((k) => (
-                    <option key={k.kode} value={k.kode}>
-                      {k.label} — Otomatis Porsi {k.porsi}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-[#1D4ED8] mt-1 font-medium">
+
+              <div className="space-y-3">
+                {/* Instansi & Kelompok Sasaran sesuai Jenis Unit */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {formJenisUnit === 'Posyandu' ? 'Nama Posyandu' : 'Nama Sekolah'}
+                    </label>
+                    {(formJenisUnit === 'Posyandu' ? posyanduInstansiList : sekolahInstansiList)
+                      .length > 0 ? (
+                      <select
+                        value={form.instansiId}
+                        onChange={(e) => {
+                          const selected = db.instansi.find((u) => u.id === e.target.value);
+                          setForm({
+                            ...form,
+                            instansiId: e.target.value,
+                            namaInstansi: selected?.nama || '',
+                          });
+                        }}
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl bg-white"
+                      >
+                        {(formJenisUnit === 'Posyandu'
+                          ? posyanduInstansiList
+                          : sekolahInstansiList
+                        ).map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {inst.nama}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={form.namaInstansi}
+                        onChange={(e) => setForm({ ...form, namaInstansi: e.target.value })}
+                        placeholder={
+                          formJenisUnit === 'Posyandu'
+                            ? 'Contoh: Posyandu Melati I'
+                            : 'Contoh: SDN 1 Kramatjaya'
+                        }
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {formJenisUnit === 'Posyandu' ? 'Kategori Posyandu' : 'Kelompok Sasaran'}
+                    </label>
+                    <select
+                      value={form.kategori}
+                      onChange={(e) =>
+                        setForm({ ...form, kategori: e.target.value as KategoriSasaran })
+                      }
+                      className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl bg-white"
+                    >
+                      {KATEGORI_SASARAN_LIST.filter(
+                        (k) => k.jenisInstansi === formJenisUnit
+                      ).map((k) => (
+                        <option key={k.kode} value={k.kode}>
+                          {k.label} (Porsi {k.porsi})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#1D4ED8] font-medium">
                   Porsi otomatis terdeteksi: Porsi {getPorsiByKategori(form.kategori)}
                 </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {form.kategori === 'BUSUI' ? 'Tanggal Lahir Anak (Opsional)' : 'Tanggal Lahir (Opsional)'}
-                  </label>
-                  <input
-                    type="text"
-                    value={form.tanggalLahir}
-                    onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
-                    placeholder="Contoh: 12 Agustus 2023"
-                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {form.kategori === 'BUMIL'
-                      ? 'Usia Ibu Hamil (Opsional)'
-                      : form.kategori === 'BUSUI'
-                        ? 'Nama Anak (Opsional)'
-                        : 'Nama Ibu / Wali (Opsional)'}
-                  </label>
-                  {form.kategori === 'BUMIL' ? (
-                    <input
-                      type="text"
-                      value={form.usia}
-                      onChange={(e) => setForm({ ...form, usia: e.target.value })}
-                      placeholder="Contoh: 26"
-                      className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      value={form.namaWali}
-                      onChange={(e) => setForm({ ...form, namaWali: e.target.value })}
-                      placeholder={form.kategori === 'BUSUI' ? 'Nama Anak' : 'Nama Ibu / Wali'}
-                      className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
-                    />
-                  )}
-                </div>
-              </div>
-              {form.kategori === 'BUMIL' && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Hari Pertama Haid Terakhir / HPHT (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.hpht}
-                    onChange={(e) => setForm({ ...form, hpht: e.target.value })}
-                    placeholder="Contoh: 15 Maret 2026"
-                    className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Alamat Lengkap
-                </label>
-                <input
-                  type="text"
-                  value={form.alamat}
-                  onChange={(e) => setForm({ ...form, alamat: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
-                />
-              </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 border border-blue-100 rounded-xl hover:bg-slate-50"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs font-semibold btn-blue-gradient rounded-xl"
-              >
-                Simpan Data PM
-              </button>
-            </div>
+                {/* Form Khusus Posyandu: Balita / Ibu Hamil / Ibu Menyusui vs Sekolah */}
+                {formJenisUnit === 'Posyandu' && form.kategori === 'BALITA' ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nama Balita *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.nama}
+                        onChange={(e) => setForm({ ...form, nama: e.target.value })}
+                        placeholder="Masukkan nama balita"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        NIK
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nikNisn}
+                        onChange={(e) => setForm({ ...form, nikNisn: e.target.value })}
+                        placeholder="Nomor Induk Kependudukan"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tanggal Lahir Balita
+                        </label>
+                        <input
+                          type="text"
+                          value={form.tanggalLahir}
+                          onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
+                          placeholder="Contoh: 6 Juni 2025"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Ibu
+                        </label>
+                        <input
+                          type="text"
+                          value={form.namaWali}
+                          onChange={(e) => setForm({ ...form, namaWali: e.target.value })}
+                          placeholder="Nama ibu kandung / wali"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : formJenisUnit === 'Posyandu' && form.kategori === 'BUMIL' ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nama Ibu Hamil *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.nama}
+                        onChange={(e) => setForm({ ...form, nama: e.target.value })}
+                        placeholder="Masukkan nama ibu hamil"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        NIK
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nikNisn}
+                        onChange={(e) => setForm({ ...form, nikNisn: e.target.value })}
+                        placeholder="Nomor Induk Kependudukan"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Usia Ibu Hamil
+                        </label>
+                        <input
+                          type="text"
+                          value={form.usia}
+                          onChange={(e) => setForm({ ...form, usia: e.target.value })}
+                          placeholder="Contoh: 26"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Hari Pertama Haid Terakhir (HPHT)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.hpht}
+                          onChange={(e) => setForm({ ...form, hpht: e.target.value })}
+                          placeholder="Contoh: 15 Maret 2026"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : formJenisUnit === 'Posyandu' && form.kategori === 'BUSUI' ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nama Ibu *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.nama}
+                        onChange={(e) => setForm({ ...form, nama: e.target.value })}
+                        placeholder="Masukkan nama ibu menyusui"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        NIK
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nikNisn}
+                        onChange={(e) => setForm({ ...form, nikNisn: e.target.value })}
+                        placeholder="Nomor Induk Kependudukan"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Anak
+                        </label>
+                        <input
+                          type="text"
+                          value={form.namaWali}
+                          onChange={(e) => setForm({ ...form, namaWali: e.target.value })}
+                          placeholder="Masukkan nama anak"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tanggal Lahir Anak
+                        </label>
+                        <input
+                          type="text"
+                          value={form.tanggalLahir}
+                          onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
+                          placeholder="Contoh: 16 September 2026"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nama Lengkap *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.nama}
+                        onChange={(e) => setForm({ ...form, nama: e.target.value })}
+                        placeholder="Nama siswa / guru"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        NIK / NISN (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nikNisn}
+                        onChange={(e) => setForm({ ...form, nikNisn: e.target.value })}
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl font-tabular"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tanggal Lahir (Opsional)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.tanggalLahir}
+                          onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
+                          placeholder="Contoh: 10 Mei 2017"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Orang Tua / Wali (Opsional)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.namaWali}
+                          onChange={(e) => setForm({ ...form, namaWali: e.target.value })}
+                          placeholder="Nama orang tua / wali"
+                          className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Alamat Lengkap
+                      </label>
+                      <input
+                        type="text"
+                        value={form.alamat}
+                        onChange={(e) => setForm({ ...form, alamat: e.target.value })}
+                        placeholder="Dusun, RT/RW, Desa"
+                        className="w-full px-3 py-2 text-xs border border-blue-100 rounded-xl"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-blue-100 rounded-xl hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold btn-blue-gradient rounded-xl"
+                >
+                  Simpan Data
+                </button>
+              </div>
             </motion.form>
           </motion.div>
         )}

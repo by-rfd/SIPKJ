@@ -18,7 +18,7 @@ import {
   KandunganGizi,
   emptyKandunganGizi,
 } from '../types/sipkj';
-import { formatDesimal, formatTanggalID, todayISO } from '../utils/formatters';
+import { formatDesimal, formatGizi, formatTanggalID, todayISO } from '../utils/formatters';
 import {
   downloadTemplateMenuExcel,
   exportJadwalMenuExcel,
@@ -95,7 +95,8 @@ export const JadwalMenuPage: React.FC = () => {
     field: keyof KandunganGizi,
     val: string
   ) => {
-    const num = Math.max(0, Number(val) || 0);
+    const rawNum = Math.max(0, Number(val.replace(',', '.')) || 0);
+    const num = Math.round(rawNum * 100) / 100;
     setForm((prev) => ({
       ...prev,
       [porsi]: {
@@ -120,7 +121,7 @@ export const JadwalMenuPage: React.FC = () => {
       if (parsed.length === 0) {
         setImportNotice({
           ok: false,
-          text: 'Tidak ada baris menu yang terbaca. Pastikan file memiliki kolom Tanggal, Karbohidrat, dan Protein Hewani.',
+          text: 'Tidak ada data menu yang terbaca. Pastikan memakai format Excel SPPG (Menu, Bahan Makanan, Total Gizi) atau Template Menu Harian.',
         });
       } else {
         upsertManyJadwalMenu(parsed);
@@ -309,15 +310,15 @@ export const JadwalMenuPage: React.FC = () => {
                     <div className="font-bold text-sky-900">Kandungan Gizi — Porsi Kecil</div>
                     <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-tabular text-[11px] text-slate-700">
                       <span>Energi:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziKecil.energiKkal, 1)} kkal</span>
+                      <span className="text-right font-semibold">{formatGizi(giziKecil.energiKkal)} kkal</span>
                       <span>Karbohidrat:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziKecil.karbohidratGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziKecil.karbohidratGram)} gram</span>
                       <span>Protein:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziKecil.proteinGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziKecil.proteinGram)} gram</span>
                       <span>Lemak:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziKecil.lemakGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziKecil.lemakGram)} gram</span>
                       <span>Serat:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziKecil.seratGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziKecil.seratGram)} gram</span>
                     </div>
                   </div>
 
@@ -325,15 +326,15 @@ export const JadwalMenuPage: React.FC = () => {
                     <div className="font-bold text-[#0F296B]">Kandungan Gizi — Porsi Besar</div>
                     <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-tabular text-[11px] text-slate-700">
                       <span>Energi:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziBesar.energiKkal, 1)} kkal</span>
+                      <span className="text-right font-semibold">{formatGizi(giziBesar.energiKkal)} kkal</span>
                       <span>Karbohidrat:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziBesar.karbohidratGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziBesar.karbohidratGram)} gram</span>
                       <span>Protein:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziBesar.proteinGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziBesar.proteinGram)} gram</span>
                       <span>Lemak:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziBesar.lemakGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziBesar.lemakGram)} gram</span>
                       <span>Serat:</span>
-                      <span className="text-right font-semibold">{formatDesimal(giziBesar.seratGram, 1)} gram</span>
+                      <span className="text-right font-semibold">{formatGizi(giziBesar.seratGram)} gram</span>
                     </div>
                   </div>
                 </div>
@@ -492,7 +493,7 @@ export const JadwalMenuPage: React.FC = () => {
                       </label>
                       <input
                         type="number"
-                        step="0.1"
+                        step="0.01"
                         min={0}
                         value={form.giziKecil?.[g.key] ?? 0}
                         onChange={(e) => updateGizi('giziKecil', g.key, e.target.value)}
@@ -515,7 +516,7 @@ export const JadwalMenuPage: React.FC = () => {
                       </label>
                       <input
                         type="number"
-                        step="0.1"
+                        step="0.01"
                         min={0}
                         value={form.giziBesar?.[g.key] ?? 0}
                         onChange={(e) => updateGizi('giziBesar', g.key, e.target.value)}

@@ -88,6 +88,16 @@ export function formatDesimal(num: number, decimals = 1): string {
   }).format(num);
 }
 
+export function formatGizi(num: number): string {
+  const rounded = Math.round((Number(num) || 0) * 100) / 100;
+  const hasTwoDecimals = Math.round(rounded * 100) % 10 !== 0;
+  const minFrac = rounded % 1 === 0 ? 0 : hasTwoDecimals ? 2 : 1;
+  return new Intl.NumberFormat('id-ID', {
+    minimumFractionDigits: minFrac,
+    maximumFractionDigits: 2,
+  }).format(rounded);
+}
+
 export function todayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

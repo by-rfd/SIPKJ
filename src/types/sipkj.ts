@@ -189,6 +189,8 @@ export interface SuratJalan {
   noPolisi: string;
   jamBerangkat: string;
   waktuBatasMakan?: string;
+  waktuBatasMakanSekolah?: string;
+  waktuBatasMakanPosyandu?: string;
   tujuanList: TujuanSuratJalan[];
   totalPorsiBesar: number;
   totalPorsiKecil: number;
@@ -330,6 +332,8 @@ export interface ProfilSppg {
   nipKepala: string;
   pengawasKeuangan: string;
   waktuBatasMakan?: string;
+  waktuBatasMakanSekolah?: string;
+  waktuBatasMakanPosyandu?: string;
   logoDataUrl: string;
   logoKananDataUrl: string;
   pinRelawanEnabled: boolean;

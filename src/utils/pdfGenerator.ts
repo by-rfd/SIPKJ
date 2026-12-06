@@ -1895,7 +1895,20 @@ export function exportSuratJalanPDF(
   const driverObj = drivers.find((d) => d.id === sj.driverId || d.nama === sj.driverNama);
   const driverPhone = driverObj?.noHp || '-';
   const hariTanggal = formatHariTanggalID(sj.tanggal);
-  const batasMakan = (sj.waktuBatasMakan || profil.waktuBatasMakan || '11.30 WIB').trim();
+  const batasMakanSekolah = (
+    sj.waktuBatasMakanSekolah ||
+    sj.waktuBatasMakan ||
+    profil.waktuBatasMakanSekolah ||
+    profil.waktuBatasMakan ||
+    '11.30 WIB'
+  ).trim();
+  const batasMakanPosyandu = (
+    sj.waktuBatasMakanPosyandu ||
+    profil.waktuBatasMakanPosyandu ||
+    sj.waktuBatasMakan ||
+    profil.waktuBatasMakan ||
+    '12.00 WIB'
+  ).trim();
 
   const destinations =
     sj.tujuanList.length > 0
@@ -1967,13 +1980,14 @@ export function exportSuratJalanPDF(
     y += 5.0;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.8);
+    const batasMakanTujuan = t.jenis === 'Posyandu' ? batasMakanPosyandu : batasMakanSekolah;
     const narasiTerima = `Pada Hari ${hariTanggal}, Pukul ............... telah diterima Paket Makanan sejumlah ${formatAngka(
       totalPaket
     )} Paket (${formatAngka(t.porsiBesar)} Porsi Besar / ${formatAngka(
       t.porsiKecil
     )} Porsi Kecil) Makanan Bergizi dari ${profil.namaInstansi} Yang Melayani ${
       t.namaInstansi
-    }, baik dikonsumsi sebelum jam ${batasMakan}.`;
+    }, baik dikonsumsi sebelum jam ${batasMakanTujuan}.`;
     const linesTerima = doc.splitTextToSize(narasiTerima, pageWidth - marginX * 2);
     doc.text(linesTerima, marginX, y);
     y += linesTerima.length * 4.2 + 2;

@@ -260,13 +260,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     </div>
   );
 
-  const initials = (db.profil.kepalaSppg || 'SP')
-    .split(' ')
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
-
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-[#F4F8FF] lg:bg-[#0F296B] text-[#0F172A]">
       <ScrollProgressBar />
@@ -464,13 +457,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               className="hidden xl:flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full bg-white border border-blue-100 hover:border-blue-200 transition-colors"
             >
               <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#2563EB] to-[#0F296B] text-white text-xs font-bold flex items-center justify-center">
-                {initials}
+                AS
               </div>
               <div className="text-left leading-tight">
-                <div className="text-xs font-bold text-[#0F172A] max-w-[120px] truncate">
-                  {db.profil.kepalaSppg}
+                <div className="text-xs font-bold text-[#0F172A] max-w-[140px] truncate">
+                  Admin SIPKJ
                 </div>
-                <div className="text-[10px] text-slate-500">Kepala SPPG</div>
+                <div className="text-[10px] text-slate-500">SPPG Kramat Jaya</div>
               </div>
             </button>
           </div>

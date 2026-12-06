@@ -5,11 +5,13 @@ import {
   JadwalMenuHarian,
   JenisInstansi,
   KATEGORI_SASARAN_LIST,
+  KandunganGizi,
   KategoriSasaran,
   PenerimaIndividu,
   PicKontak,
   PopRecord,
   ProfilSppg,
+  emptyKandunganGizi,
   emptyRincianJenjang,
   getPorsiByKategori,
   hitungPorsiDariRincian,
@@ -926,12 +928,664 @@ export function exportJadwalMenuExcel(menus: JadwalMenuHarian[]) {
   XLSX.writeFile(wb, `Jadwal-Menu-Harian-SPPG-${todayISO()}.xlsx`);
 }
 
+const BULAN_EXCEL_MAP: Record<string, string> = {
+  januari: '01',
+  jan: '01',
+  februari: '02',
+  feb: '02',
+  pebruari: '02',
+  maret: '03',
+  mar: '03',
+  april: '04',
+  apr: '04',
+  mei: '05',
+  juni: '06',
+  jun: '06',
+  juli: '07',
+  jul: '07',
+  agustus: '08',
+  agu: '08',
+  agt: '08',
+  aug: '08',
+  september: '09',
+  sep: '09',
+  oktober: '10',
+  okt: '10',
+  oct: '10',
+  november: '11',
+  nov: '11',
+  desember: '12',
+  des: '12',
+  dec: '12',
+};
+
+const HARI_EXCEL_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+function roundTwoDecimals(num: number): number {
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+function parseExactDecimal(val: unknown): number {
+  if (val === null || val === undefined || val === '') return 0;
+  if (val instanceof Date) return 0;
+  if (typeof val === 'number') {
+    return roundTwoDecimals(val);
+  }
+  let s = String(val)
+    .trim()
+    .replace(/\b(kkal|kalori|gram|gr|g)\b/gi, '')
+    .trim();
+  if (!s) return 0;
+
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+  if (hasComma && hasDot) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+      s = s.replace(/,/g, '');
+    } else {
+      s = s.replace(',', '.');
+    }
+  }
+
+  s = s.replace(/[^\d.-]/g, '');
+  const n = Number(s);
+  return roundTwoDecimals(n);
+}
+
+function addDaysISO(baseIso: string, addDays: number): string {
+  const parts = baseIso.split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return todayISO();
+  const d = new Date(parts[0], parts[1] - 1, parts[2] + addDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getWeekdayNameID(isoDate: string): string {
+  const parts = isoDate.split('-').map((n) => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return '';
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return Number.isNaN(d.getTime()) ? '' : HARI_EXCEL_ID[d.getDay()] ?? '';
+}
+
+function tryExtractDateISO(raw: unknown): string | null {
+  if (!raw) return null;
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const y = raw.getFullYear();
+    const m = String(raw.getMonth() + 1).padStart(2, '0');
+    const d = String(raw.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+
+  const ymd = s.match(/\b(20\d{2})[/-](\d{1,2})[/-](\d{1,2})\b/);
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+  }
+
+  const dmy = s.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+
+  const indo = s.match(/\b(\d{1,2})\s+([a-zA-Z]+)\s+(20\d{2})\b/);
+  if (indo) {
+    const monthNum = BULAN_EXCEL_MAP[indo[2].toLowerCase()];
+    if (monthNum) {
+      return `${indo[3]}-${monthNum}-${indo[1].padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function extractDayHintText(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const dayMatch = clean.match(/\b(senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu)\b/i);
+  const hariKeMatch = clean.match(/\bhari\s*(?:ke[-\s]*)?(\d+)\b/i);
+  if (hariKeMatch && dayMatch) {
+    return `Hari ke-${hariKeMatch[1]} (${dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase()})`;
+  }
+  if (dayMatch) {
+    const norm = dayMatch[1].replace("'", '');
+    return norm.charAt(0).toUpperCase() + norm.slice(1).toLowerCase();
+  }
+  if (hariKeMatch) {
+    return `Hari ke-${hariKeMatch[1]}`;
+  }
+  return '';
+}
+
+function hasAnyGiziValue(g: KandunganGizi): boolean {
+  return (
+    g.energiKkal > 0 ||
+    g.karbohidratGram > 0 ||
+    g.proteinGram > 0 ||
+    g.lemakGram > 0 ||
+    g.seratGram > 0
+  );
+}
+
+function isBannerOrSectionText(text: string): 'Besar' | 'Kecil' | null {
+  const s = text.trim();
+  if (!s) return null;
+  if (
+    /balita|paud|\btk\b|\bra\b|kelas\s*1\s*[-–]?\s*3|1\s*[-–]\s*3|porsi\s*kecil/i.test(s)
+  ) {
+    return 'Kecil';
+  }
+  if (
+    /kelas\s*4\s*[-–]?\s*6|4\s*[-–]\s*6|\bsmp\b|\bmts\b|\bsma\b|\bsmk\b|bumil|busui|porsi\s*besar/i.test(
+      s
+    )
+  ) {
+    return 'Besar';
+  }
+  return null;
+}
+
+function classifyMenuDishes(rawDishes: string[]): {
+  karbohidrat: string;
+  proteinHewani: string;
+  proteinNabati: string;
+  sayur: string;
+  buah: string;
+} {
+  const uniqueDishes: string[] = [];
+  const seen = new Set<string>();
+  for (const d of rawDishes) {
+    const clean = d.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    // Skip pure cooking oil / seasoning entry (ingredients remain in bahanBahan)
+    if (/^minyak(\s+goreng|\s+sayur|\s+kelapa)?$/i.test(clean)) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      uniqueDishes.push(clean);
+    }
+  }
+
+  const buckets: {
+    karbohidrat: string[];
+    proteinHewani: string[];
+    proteinNabati: string[];
+    sayur: string[];
+    buah: string[];
+  } = {
+    karbohidrat: [],
+    proteinHewani: [],
+    proteinNabati: [],
+    sayur: [],
+    buah: [],
+  };
+  const leftovers: string[] = [];
+
+  for (const dish of uniqueDishes) {
+    const lower = dish.toLowerCase();
+    if (
+      /\b(nasi|beras|bubur|lontong|ketupat|kentang|roti|mie|mi|bihun|kwetiau|jagung|ubi|singkong|pasta|makaroni|spageti)\b/i.test(
+        lower
+      )
+    ) {
+      buckets.karbohidrat.push(dish);
+    } else if (
+      /\b(ayam|daging|sapi|ikan|lele|patin|tuna|tongkol|bandeng|kembung|nila|gurame|udang|cumi|telur|bebek|bakso|nugget|sosis|ati|ampela|rendang|semur|opor|katsu|rolade|galantin)\b/i.test(
+        lower
+      )
+    ) {
+      buckets.proteinHewani.push(dish);
+    } else if (
+      /\b(tahu|tempe|kedelai|oncom|edamame|mendoan|bacem|orak|orek|kacang\s*(hijau|merah|polong|toho))\b/i.test(
+        lower
+      )
+    ) {
+      buckets.proteinNabati.push(dish);
+    } else if (
+      /\b(jeruk|pisang|apel|semangka|melon|pepaya|pir|anggur|salak|mangga|jambu|kelengkeng|buah|naga|nanas|rambutan|duku|sawo|belimbing)\b/i.test(
+        lower
+      )
+    ) {
+      buckets.buah.push(dish);
+    } else if (
+      /\b(sayur|tumis|capcay|sop|sup|bening|lodeh|kangkung|bayam|wortel|buncis|brokoli|kol|sawi|pakcoy|labu|oyong|terong|lumpia|bakwan|urap|gado|pecel|lalap|salad|tauge|toge|kimlo|cah|oseng|selada)\b/i.test(
+        lower
+      )
+    ) {
+      buckets.sayur.push(dish);
+    } else {
+      leftovers.push(dish);
+    }
+  }
+
+  for (const extra of leftovers) {
+    if (buckets.sayur.length === 0) {
+      buckets.sayur.push(extra);
+    } else if (buckets.proteinNabati.length === 0) {
+      buckets.proteinNabati.push(extra);
+    } else if (buckets.buah.length === 0) {
+      buckets.buah.push(extra);
+    } else {
+      buckets.sayur.push(extra);
+    }
+  }
+
+  return {
+    karbohidrat: buckets.karbohidrat.join(', ') || 'Nasi Putih',
+    proteinHewani: buckets.proteinHewani.join(', ') || '-',
+    proteinNabati: buckets.proteinNabati.join(', ') || '-',
+    sayur: buckets.sayur.join(', ') || '-',
+    buah: buckets.buah.join(', ') || '-',
+  };
+}
+
+interface ParsedNutritionBlock {
+  porsiType: 'Besar' | 'Kecil' | 'Unknown';
+  dateHint: string | null;
+  dayHint: string;
+  dishes: string[];
+  ingredients: string[];
+  gizi: KandunganGizi;
+}
+
+function parseStructuredSppgSheet(
+  matrix: unknown[][],
+  sheetName: string
+): ParsedNutritionBlock[] {
+  const blocks: ParsedNutritionBlock[] = [];
+  const sheetDate = tryExtractDateISO(sheetName);
+  const sheetDayHint = extractDayHintText(sheetName);
+  const isGenericSheetName = /^sheet\s*\d*$/i.test(sheetName.trim());
+
+  const findHeaderSlices = (rowArr: unknown[]) => {
+    const slices: {
+      colStart: number;
+      colEnd: number;
+      idxMenu: number;
+      idxBahan: number;
+      idxEnergi: number;
+      idxKh: number;
+      idxProtein: number;
+      idxLemak: number;
+      idxSerat: number;
+    }[] = [];
+
+    const menuCols: number[] = [];
+    rowArr.forEach((cell, cIdx) => {
+      const s = String(cell ?? '').trim();
+      if (/^menu(\s*makanan)?$/i.test(s)) {
+        menuCols.push(cIdx);
+      }
+    });
+
+    for (let i = 0; i < menuCols.length; i++) {
+      const colStart = menuCols[i];
+      const colEnd = i + 1 < menuCols.length ? menuCols[i + 1] : rowArr.length;
+      let idxBahan = -1;
+      let idxEnergi = -1;
+      let idxKh = -1;
+      let idxProtein = -1;
+      let idxLemak = -1;
+      let idxSerat = -1;
+
+      for (let c = colStart + 1; c < colEnd; c++) {
+        const h = String(rowArr[c] ?? '').trim();
+        if (!h) continue;
+        if (idxBahan === -1 && /bahan/i.test(h)) idxBahan = c;
+        else if (idxEnergi === -1 && /energi|kkal|kalori/i.test(h)) idxEnergi = c;
+        else if (idxKh === -1 && (/^kh\b/i.test(h) || /karbo/i.test(h))) idxKh = c;
+        else if (idxProtein === -1 && /protein/i.test(h)) idxProtein = c;
+        else if (idxLemak === -1 && /lemak/i.test(h)) idxLemak = c;
+        else if (idxSerat === -1 && /serat/i.test(h)) idxSerat = c;
+      }
+
+      if (idxEnergi !== -1 || idxProtein !== -1 || (idxBahan !== -1 && idxKh !== -1)) {
+        slices.push({
+          colStart,
+          colEnd,
+          idxMenu: colStart,
+          idxBahan,
+          idxEnergi,
+          idxKh,
+          idxProtein,
+          idxLemak,
+          idxSerat,
+        });
+      }
+    }
+
+    return slices;
+  };
+
+  let r = 0;
+  while (r < matrix.length) {
+    const rowArr = matrix[r] || [];
+    const slices = findHeaderSlices(rowArr);
+    if (slices.length === 0) {
+      r++;
+      continue;
+    }
+
+    let maxRowConsumed = r + 1;
+
+    for (const slice of slices) {
+      let porsiType: 'Besar' | 'Kecil' | 'Unknown' = 'Unknown';
+      let dateHint: string | null = sheetDate;
+      let dayHint = sheetDayHint || (!isGenericSheetName ? sheetName.trim() : '');
+
+      // Look back up to 4 rows above header for Banner (Porsi Besar/Kecil) + Date/Day heading
+      for (let back = 1; back <= 4 && r - back >= 0; back++) {
+        const prevRow = matrix[r - back] || [];
+        if (findHeaderSlices(prevRow).length > 0) break;
+        const prevStartCells = prevRow
+          .slice(slice.colStart, Math.min(prevRow.length, slice.colStart + 4))
+          .map((x) => String(x ?? '').trim());
+        if (prevStartCells.some((c) => /^(total|jumlah)\b/i.test(c))) break;
+
+        const sliceTexts: string[] = [];
+        for (let c = slice.colStart; c < Math.min(prevRow.length, slice.colEnd); c++) {
+          const v = prevRow[c];
+          if (v !== '' && v !== null && v !== undefined) {
+            const dIso = tryExtractDateISO(v);
+            if (dIso && dateHint === sheetDate) dateHint = dIso;
+            sliceTexts.push(String(v).trim());
+          }
+        }
+        // Also check col 0 if single-column-group layout or merged banner starting slightly left
+        if (slice.colStart === 0 || slices.length === 1) {
+          for (let c = 0; c < Math.min(prevRow.length, slice.colStart); c++) {
+            const v = prevRow[c];
+            if (v !== '' && v !== null && v !== undefined) {
+              const dIso = tryExtractDateISO(v);
+              if (dIso && dateHint === sheetDate) dateHint = dIso;
+              sliceTexts.push(String(v).trim());
+            }
+          }
+        }
+
+        const joined = sliceTexts.join(' ');
+        if (porsiType === 'Unknown') {
+          const detected = isBannerOrSectionText(joined);
+          if (detected) porsiType = detected;
+        }
+        const hintFromRow = extractDayHintText(joined);
+        if (hintFromRow) {
+          dayHint = hintFromRow;
+        }
+      }
+
+      const dishes: string[] = [];
+      const ingredients: string[] = [];
+      let explicitTotal: KandunganGizi | null = null;
+      const sumGizi = emptyKandunganGizi();
+
+      let r2 = r + 1;
+      for (; r2 < matrix.length; r2++) {
+        const subRow = matrix[r2] || [];
+        // Stop if another header row starts
+        if (findHeaderSlices(subRow).length > 0) break;
+
+        // Check if another section banner row starts
+        const sliceRowStrings: string[] = [];
+        for (let c = slice.colStart; c < Math.min(subRow.length, slice.colEnd); c++) {
+          const v = String(subRow[c] ?? '').trim();
+          if (v) sliceRowStrings.push(v);
+        }
+        if (sliceRowStrings.length === 0) {
+          // Empty row in this slice: if we already saw explicitTotal, block finished
+          if (explicitTotal) break;
+          continue;
+        }
+
+        const firstFewJoined = sliceRowStrings.slice(0, 2).join(' ');
+        if (isBannerOrSectionText(firstFewJoined) && (dishes.length > 0 || explicitTotal)) {
+          break;
+        }
+
+        // Check if this is the Total row
+        const labelSearchLimit =
+          slice.idxEnergi > slice.colStart ? slice.idxEnergi : Math.min(slice.colEnd, slice.colStart + 4);
+        let isTotalRow = false;
+        for (let c = slice.colStart; c < labelSearchLimit; c++) {
+          const cellTxt = String(subRow[c] ?? '').trim();
+          if (/^(total|jumlah)\b/i.test(cellTxt)) {
+            isTotalRow = true;
+            break;
+          }
+        }
+
+        if (isTotalRow) {
+          explicitTotal = {
+            energiKkal: slice.idxEnergi >= 0 ? parseExactDecimal(subRow[slice.idxEnergi]) : 0,
+            karbohidratGram: slice.idxKh >= 0 ? parseExactDecimal(subRow[slice.idxKh]) : 0,
+            proteinGram: slice.idxProtein >= 0 ? parseExactDecimal(subRow[slice.idxProtein]) : 0,
+            lemakGram: slice.idxLemak >= 0 ? parseExactDecimal(subRow[slice.idxLemak]) : 0,
+            seratGram: slice.idxSerat >= 0 ? parseExactDecimal(subRow[slice.idxSerat]) : 0,
+          };
+          r2++;
+          break;
+        }
+
+        // Regular ingredient / menu row
+        const menuVal = String(subRow[slice.idxMenu] ?? '').trim();
+        const bahanVal = slice.idxBahan >= 0 ? String(subRow[slice.idxBahan] ?? '').trim() : '';
+
+        if (menuVal && !/^(menu|total|jumlah)$/i.test(menuVal) && !isBannerOrSectionText(menuVal)) {
+          dishes.push(menuVal);
+        }
+        if (
+          bahanVal &&
+          !/^(bahan\s*makanan|total|jumlah)$/i.test(bahanVal) &&
+          !isBannerOrSectionText(bahanVal)
+        ) {
+          ingredients.push(bahanVal);
+        }
+
+        if (slice.idxEnergi >= 0) sumGizi.energiKkal += parseExactDecimal(subRow[slice.idxEnergi]);
+        if (slice.idxKh >= 0) sumGizi.karbohidratGram += parseExactDecimal(subRow[slice.idxKh]);
+        if (slice.idxProtein >= 0) sumGizi.proteinGram += parseExactDecimal(subRow[slice.idxProtein]);
+        if (slice.idxLemak >= 0) sumGizi.lemakGram += parseExactDecimal(subRow[slice.idxLemak]);
+        if (slice.idxSerat >= 0) sumGizi.seratGram += parseExactDecimal(subRow[slice.idxSerat]);
+      }
+
+      maxRowConsumed = Math.max(maxRowConsumed, r2);
+
+      const roundedSum: KandunganGizi = {
+        energiKkal: roundTwoDecimals(sumGizi.energiKkal),
+        karbohidratGram: roundTwoDecimals(sumGizi.karbohidratGram),
+        proteinGram: roundTwoDecimals(sumGizi.proteinGram),
+        lemakGram: roundTwoDecimals(sumGizi.lemakGram),
+        seratGram: roundTwoDecimals(sumGizi.seratGram),
+      };
+
+      const finalGizi =
+        explicitTotal && hasAnyGiziValue(explicitTotal) ? explicitTotal : roundedSum;
+
+      if (dishes.length > 0 || ingredients.length > 0 || hasAnyGiziValue(finalGizi)) {
+        blocks.push({
+          porsiType,
+          dateHint,
+          dayHint,
+          dishes,
+          ingredients,
+          gizi: finalGizi,
+        });
+      }
+    }
+
+    r = maxRowConsumed;
+  }
+
+  return blocks;
+}
+
 export async function parseJadwalMenuExcel(
   file: File
 ): Promise<Omit<JadwalMenuHarian, 'id'>[]> {
-  const { headers, rows } = await parseRawExcelSheet(file);
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
+
+  // 1) Try SPPG Structured Multi-Day Nutrition Workbook (5-day sheets or stacked daily tables)
+  interface DayAccumulator {
+    dateHint: string | null;
+    dayHint: string;
+    besar?: ParsedNutritionBlock;
+    kecil?: ParsedNutritionBlock;
+  }
+
+  const dayList: DayAccumulator[] = [];
+
+  for (const sheetName of wb.SheetNames) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+      header: 1,
+      raw: true,
+      defval: '',
+    });
+    const blocks = parseStructuredSppgSheet(matrix, sheetName);
+    if (blocks.length === 0) continue;
+
+    let currentDay: DayAccumulator | null = null;
+    for (const blk of blocks) {
+      const slotTaken =
+        currentDay &&
+        ((blk.porsiType === 'Besar' && Boolean(currentDay.besar)) ||
+          (blk.porsiType === 'Kecil' && Boolean(currentDay.kecil)) ||
+          (blk.porsiType === 'Unknown' && Boolean(currentDay.besar) && Boolean(currentDay.kecil)));
+
+      const dateChanged =
+        currentDay &&
+        blk.dateHint &&
+        currentDay.dateHint &&
+        blk.dateHint !== currentDay.dateHint;
+
+      if (!currentDay || slotTaken || dateChanged) {
+        currentDay = {
+          dateHint: blk.dateHint,
+          dayHint: blk.dayHint,
+        };
+        dayList.push(currentDay);
+      } else {
+        if (!currentDay.dateHint && blk.dateHint) currentDay.dateHint = blk.dateHint;
+        if (!currentDay.dayHint && blk.dayHint) currentDay.dayHint = blk.dayHint;
+      }
+
+      if (blk.porsiType === 'Kecil') {
+        currentDay.kecil = blk;
+      } else if (blk.porsiType === 'Besar') {
+        currentDay.besar = blk;
+      } else if (!currentDay.besar) {
+        currentDay.besar = blk;
+      } else {
+        currentDay.kecil = blk;
+      }
+    }
+  }
+
+  if (dayList.length > 0) {
+    const baseDate = dayList.find((d) => d.dateHint)?.dateHint || todayISO();
+    const usedDates = new Set<string>();
+
+    return dayList.map((day, idx): Omit<JadwalMenuHarian, 'id'> => {
+      let resolvedDate = day.dateHint || addDaysISO(baseDate, idx);
+      while (usedDates.has(resolvedDate)) {
+        resolvedDate = addDaysISO(resolvedDate, 1);
+      }
+      usedDates.add(resolvedDate);
+
+      const weekday = getWeekdayNameID(resolvedDate);
+      const rawHint = day.dayHint.trim();
+      const siklusHari = rawHint
+        ? /^hari\s*ke/i.test(rawHint)
+          ? rawHint
+          : `Hari ke-${idx + 1} (${rawHint})`
+        : weekday
+          ? `Hari ke-${idx + 1} (${weekday})`
+          : `Hari ke-${idx + 1}`;
+
+      const combinedDishes = [
+        ...(day.besar?.dishes || []),
+        ...(day.kecil?.dishes || []),
+      ];
+      const menuCategories = classifyMenuDishes(combinedDishes);
+
+      const bahanSet = new Set<string>();
+      const bahanOrdered: string[] = [];
+      for (const b of [
+        ...(day.besar?.ingredients || []),
+        ...(day.kecil?.ingredients || []),
+      ]) {
+        const clean = b.replace(/\s+/g, ' ').trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (!bahanSet.has(key)) {
+          bahanSet.add(key);
+          bahanOrdered.push(clean);
+        }
+      }
+
+      return {
+        tanggal: resolvedDate,
+        siklusHari,
+        karbohidrat: menuCategories.karbohidrat,
+        proteinHewani: menuCategories.proteinHewani,
+        proteinNabati: menuCategories.proteinNabati,
+        sayur: menuCategories.sayur,
+        buah: menuCategories.buah,
+        giziBesar: day.besar?.gizi || emptyKandunganGizi(),
+        giziKecil: day.kecil?.gizi || emptyKandunganGizi(),
+        bahanBahan: bahanOrdered.join(', '),
+        catatan: '',
+      };
+    });
+  }
+
+  // 2) Fallback: Standard 1-row-per-day template format (reading raw numeric cells for full 2-decimal precision)
+  const firstSheetName = wb.SheetNames[0];
+  const ws = wb.Sheets[firstSheetName];
+  if (!ws) return [];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+    header: 1,
+    raw: true,
+    defval: '',
+  });
+
+  let headerIdx = 0;
+  for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+    const nonEmpty = (matrix[i] || []).filter((c) => String(c ?? '').trim() !== '').length;
+    if (nonEmpty >= 2) {
+      headerIdx = i;
+      break;
+    }
+  }
+
+  const rawHeaders = (matrix[headerIdx] || []).map((h, idx) => {
+    const val = String(h ?? '').trim();
+    return val || `Kolom ${idx + 1}`;
+  });
+
+  const rawRows: Record<string, unknown>[] = [];
+  for (let rIdx = headerIdx + 1; rIdx < matrix.length; rIdx++) {
+    const rowArr = matrix[rIdx] || [];
+    if (!rowArr.some((cell) => String(cell ?? '').trim() !== '')) continue;
+    const obj: Record<string, unknown> = {};
+    rawHeaders.forEach((h, colIdx) => {
+      obj[h] = rowArr[colIdx] ?? '';
+    });
+    rawRows.push(obj);
+  }
+
   const findCol = (patterns: RegExp[]) =>
-    headers.find((h) => patterns.some((p) => p.test(h))) || '';
+    rawHeaders.find((h) => patterns.some((p) => p.test(h))) || '';
 
   const colTgl = findCol([/tanggal/i, /tgl/i, /date/i]);
   const colSiklus = findCol([/siklus/i, /hari/i, /day/i]);
@@ -943,11 +1597,8 @@ export async function parseJadwalMenuExcel(
   const colBahan = findCol([/bahan/i]);
   const colCatatan = findCol([/catatan/i, /ket/i, /evaluasi/i]);
 
-  const toNum = (col: string, row: Record<string, string>) => {
-    if (!col) return 0;
-    const n = Number(String(row[col] || '').replace(',', '.').replace(/[^\d.-]/g, ''));
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  };
+  const toStr = (col: string, row: Record<string, unknown>) =>
+    col ? String(row[col] ?? '').trim() : '';
 
   const colEK = findCol([/energi.*kecil/i, /kkal.*kecil/i]);
   const colKK = findCol([/karbo.*kecil/i]);
@@ -960,35 +1611,39 @@ export async function parseJadwalMenuExcel(
   const colLB = findCol([/lemak.*besar/i]);
   const colSB = findCol([/serat.*besar/i]);
 
-  return rows
+  return rawRows
     .map((row): Omit<JadwalMenuHarian, 'id'> | null => {
-      const karbo = (colKarbo ? row[colKarbo] : '') || '';
-      const hewani = (colHewani ? row[colHewani] : '') || '';
+      const karbo = toStr(colKarbo, row);
+      const hewani = toStr(colHewani, row);
       if (!karbo && !hewani) return null;
+      const rawDateVal = colTgl ? row[colTgl] : '';
+      const resolvedDate =
+        tryExtractDateISO(rawDateVal) || normalizeExcelDate(String(rawDateVal ?? ''));
+
       return {
-        tanggal: normalizeExcelDate(colTgl ? row[colTgl] : ''),
-        siklusHari: (colSiklus ? row[colSiklus] : '') || 'Hari Rutin',
+        tanggal: resolvedDate,
+        siklusHari: toStr(colSiklus, row) || 'Hari Rutin',
         karbohidrat: karbo || 'Nasi Putih',
         proteinHewani: hewani || '-',
-        proteinNabati: (colNabati ? row[colNabati] : '') || '-',
-        sayur: (colSayur ? row[colSayur] : '') || '-',
-        buah: (colBuah ? row[colBuah] : '') || '-',
+        proteinNabati: toStr(colNabati, row) || '-',
+        sayur: toStr(colSayur, row) || '-',
+        buah: toStr(colBuah, row) || '-',
         giziKecil: {
-          energiKkal: toNum(colEK, row),
-          karbohidratGram: toNum(colKK, row),
-          proteinGram: toNum(colPK, row),
-          lemakGram: toNum(colLK, row),
-          seratGram: toNum(colSK, row),
+          energiKkal: colEK ? parseExactDecimal(row[colEK]) : 0,
+          karbohidratGram: colKK ? parseExactDecimal(row[colKK]) : 0,
+          proteinGram: colPK ? parseExactDecimal(row[colPK]) : 0,
+          lemakGram: colLK ? parseExactDecimal(row[colLK]) : 0,
+          seratGram: colSK ? parseExactDecimal(row[colSK]) : 0,
         },
         giziBesar: {
-          energiKkal: toNum(colEB, row),
-          karbohidratGram: toNum(colKB, row),
-          proteinGram: toNum(colPB, row),
-          lemakGram: toNum(colLB, row),
-          seratGram: toNum(colSB, row),
+          energiKkal: colEB ? parseExactDecimal(row[colEB]) : 0,
+          karbohidratGram: colKB ? parseExactDecimal(row[colKB]) : 0,
+          proteinGram: colPB ? parseExactDecimal(row[colPB]) : 0,
+          lemakGram: colLB ? parseExactDecimal(row[colLB]) : 0,
+          seratGram: colSB ? parseExactDecimal(row[colSB]) : 0,
         },
-        bahanBahan: (colBahan ? row[colBahan] : '') || '',
-        catatan: (colCatatan ? row[colCatatan] : '') || '',
+        bahanBahan: toStr(colBahan, row),
+        catatan: toStr(colCatatan, row),
       };
     })
     .filter((x): x is Omit<JadwalMenuHarian, 'id'> => x !== null);

@@ -130,8 +130,18 @@ function normalizeDatabase(parsed: Partial<SipkjDatabase>): SipkjDatabase {
     bahanBahan: typeof m.bahanBahan === 'string' ? m.bahanBahan : '',
   }));
 
+  const mergedProfil: ProfilSppg = { ...INITIAL_SEED_DATA.profil, ...(parsed.profil ?? {}) };
+  if (!parsed.profil?.waktuBatasMakanSekolah) {
+    mergedProfil.waktuBatasMakanSekolah =
+      parsed.profil?.waktuBatasMakan || INITIAL_SEED_DATA.profil.waktuBatasMakanSekolah;
+  }
+  if (!parsed.profil?.waktuBatasMakanPosyandu) {
+    mergedProfil.waktuBatasMakanPosyandu =
+      parsed.profil?.waktuBatasMakan || INITIAL_SEED_DATA.profil.waktuBatasMakanPosyandu;
+  }
+
   return {
-    profil: { ...INITIAL_SEED_DATA.profil, ...(parsed.profil ?? {}) },
+    profil: mergedProfil,
     instansi: Array.isArray(parsed.instansi) ? parsed.instansi : INITIAL_SEED_DATA.instansi,
     individu: Array.isArray(parsed.individu) ? parsed.individu : INITIAL_SEED_DATA.individu,
     popRecords: Array.isArray(parsed.popRecords) ? parsed.popRecords : INITIAL_SEED_DATA.popRecords,
@@ -895,19 +905,7 @@ export const SipkjProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!parsed || typeof parsed !== 'object' || !parsed.instansi || !parsed.profil) {
         return { ok: false, message: 'Format file backup JSON tidak valid.' };
       }
-      setDb({
-        profil: { ...INITIAL_SEED_DATA.profil, ...parsed.profil },
-        instansi: Array.isArray(parsed.instansi) ? parsed.instansi : [],
-        individu: Array.isArray(parsed.individu) ? parsed.individu : [],
-        popRecords: Array.isArray(parsed.popRecords) ? parsed.popRecords : [],
-        drivers: Array.isArray(parsed.drivers) ? parsed.drivers : [],
-        suratJalan: Array.isArray(parsed.suratJalan) ? parsed.suratJalan : [],
-        penerimaanBarang: Array.isArray(parsed.penerimaanBarang) ? parsed.penerimaanBarang : [],
-        dataLimbah: Array.isArray(parsed.dataLimbah) ? parsed.dataLimbah : [],
-        picList: Array.isArray(parsed.picList) ? parsed.picList : [],
-        suratResmi: Array.isArray(parsed.suratResmi) ? parsed.suratResmi : [],
-        jadwalMenu: Array.isArray(parsed.jadwalMenu) ? parsed.jadwalMenu : [],
-      });
+      setDb(normalizeDatabase(parsed));
       return { ok: true, message: 'Backup data SIPKJ berhasil dipulihkan.' };
     } catch {
       return { ok: false, message: 'Gagal membaca file JSON. Pastikan file tidak rusak.' };
